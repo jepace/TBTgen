@@ -5,6 +5,9 @@ live ranking and the tiebreaker. It saves as you type (in that browser) and, whe
 the results to the Google Sheet (Results tab) with the sheet's results-only key. Without a connection: text the
 results, or save a results file and import it in TBTgen (Scores tab).
 """
+import hashlib
+import hmac
+import html
 import json
 from pathlib import Path
 
@@ -20,7 +23,11 @@ def page_data(bank, row, venue):
            for t in build.set_tiebreakers(bank, set_id)]
     st = scores.season_standings(bank, row["venue_id"], upto=row["date"])
     cfg = build.load_config()
-    send = {"url": cfg["sheet_url"], "key": build.RESULTS_KEY} if cfg and build.RESULTS_KEY else None
+    date = str(build.as_date(row["date"]))
+    # a token for this venue and night only (HMAC of the sheet's results key): a leaked page can't touch other nights
+    token = hmac.new(build.RESULTS_KEY.encode(), f"{row['venue_id']}|{date}".encode(), hashlib.sha256).hexdigest() \
+        if build.RESULTS_KEY else None
+    send = {"url": cfg["sheet_url"], "key": token} if cfg and token else None
     return {
         "venue_id": row["venue_id"], "venue": build.plain(venue.get("name", "")), "date": str(build.as_date(row["date"])),
         "host": build.plain(row.get("host", "") or ""), "set_id": set_id, "bonus_round": bonus_round,
@@ -31,16 +38,17 @@ def page_data(bank, row, venue):
 
 
 def write(bank, row, venue, outdir, stem):
-    data = json.dumps(page_data(bank, row, venue)).replace("</", "<\\/")
+    # sheet text goes into a <script>: escape every <, > and & so nothing in it can end or change the script
+    data = json.dumps(page_data(bank, row, venue)).replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     title = f"Scores · {build.plain(venue.get('name', ''))} · {build.as_date(row['date'])}"
-    html = PAGE.replace("__TITLE__", title.replace("<", "&lt;")).replace("__DATA__", data)
+    page = PAGE.replace("__TITLE__", html.escape(title)).replace("__DATA__", data)
     path = Path(outdir) / f"{stem} - scorekeeper.html"
-    path.write_text(html, encoding="utf-8")
+    path.write_text(page, encoding="utf-8")
     return path
 
 
 PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>__TITLE__</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>__TITLE__</title>
 <style>
 :root{--pink:#c2185b;--ink:#1f2937;--mut:#6b7280;--line:#e5e7eb;--bg:#f6f5f2;--ok:#15803d;--warn:#b45309;--bad:#b91c1c;--gold:#b8860b}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 -apple-system,system-ui,sans-serif}

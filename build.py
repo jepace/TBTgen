@@ -155,7 +155,7 @@ def sheet_call(cfg, action, payload=None):
 
 
 SHEET_URL = None  # the Google Sheet's own address, when the web app reports it
-SCRIPT_VERSION = "2026-11-27 17:56"  # the tbtgen_sheet.gs this TBTgen expects (its SCRIPT_VERSION)
+SCRIPT_VERSION = "2026-12-02 06:56"  # the tbtgen_sheet.gs this TBTgen expects (its SCRIPT_VERSION)
 SHEET_SCRIPT = None    # the version the deployed script reports ("" = older than versioning)
 RESULTS_KEY = None     # the sheet's results-only key (see tbtgen_sheet.gs resultsKey_)
 

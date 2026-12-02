@@ -112,10 +112,14 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
   different venues are different teams; aliases = old names), Results (date, venue_id, team_id, players, round1-3,
   tiebreak, photo), Seasons (per venue). Venues: team_max/size_penalty/penalty_per (game|round). scores.py = engine.
   scorekeeper.py writes "<deck stem> - scorekeeper.html" with each night (offline, localStorage, phone layout); sends via
-  gs submit_results with a RESULTS-ONLY key (resultsKey_, given to build via "tables" -> build.RESULTS_KEY), fetch
+  gs submit_results with a PER-NIGHT token = HMAC-SHA256(resultsKey_, "venue|date") (gs nightToken_; build.RESULTS_KEY
+  from "tables", never put in the page); submissions must be non-empty, team ids only of that venue, no team twice; fetch
   no-cors text/plain; fallback text/sms + results .json imported in the app. App Scores tab (/api/scores, /api/scores/
   night|team|season|photo|social). pregame.py: build.py --pregame VENUE / --pregame-all; Troy's two policy graphics in
   assets/brand/pregame/; winners_image() 1080px (TBT logo pasted with luminance mask, venue logo black cut away).
   Winners photos go to assets/winners/ (gitignored: photos of customers). Live sheet has the tabs (empty) + Seasons
   row wine_press 13 from 2026-09-23. Old Numbers history import: NOT done (cells are in IWA tiles; strings readable).
+- Security audit 2026-12-02 (scores/scorekeeper/pregame/deletes): scorekeeper data JSON escapes < > & (page can run in the
+  app origin via Files, whose URL holds the app token), referrer no-referrer on app + scorekeeper; deck index reads capped
+  (MAX_INDEX, snappy declared length). Delete buttons (Sets: refused while scheduled; Files: moved to ~/.Trash, only inside out/).
 - Never commit generated decks (out/), cache (build/) or media (assets/media/).

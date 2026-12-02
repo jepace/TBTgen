@@ -59,8 +59,12 @@ def _snappy(b):
         s += 7
         if c < 0x80:
             break
+    if n > 64 * 1024 * 1024:
+        raise ValueError("snappy block too large")
     out = bytearray()
     while i < len(b):
+        if len(out) > n:
+            raise ValueError("snappy block longer than declared")
         t = b[i]
         i += 1
         k = t & 3
@@ -188,10 +192,18 @@ class _Package:
             return self.zip.getinfo(name).file_size
         return (self.path / name).stat().st_size
 
+    MAX_INDEX = 256 * 1024 * 1024   # a real deck's text index is a few MB; refuse absurd (zip-bomb) sizes
+
     def iwa_files(self):
         if self.inner:
-            return [(n, self.inner.read(n)) for n in self.inner.namelist() if n.endswith(".iwa")]
-        return [(n, self.read(n)) for n in self.names if n.startswith("Index/") and n.endswith(".iwa")]
+            names = [n for n in self.inner.namelist() if n.endswith(".iwa")]
+            if sum(self.inner.getinfo(n).file_size for n in names) > self.MAX_INDEX:
+                raise DeckError("deck index is implausibly large")
+            return [(n, self.inner.read(n)) for n in names]
+        names = [n for n in self.names if n.startswith("Index/") and n.endswith(".iwa")]
+        if sum(self.size(n) for n in names) > self.MAX_INDEX:
+            raise DeckError("deck index is implausibly large")
+        return [(n, self.read(n)) for n in names]
 
     def data_files(self):
         return [n for n in self.names if n.startswith("Data/") and not n.endswith("/")]

@@ -1,4 +1,4 @@
-// ===== TBTgen sheet script · VERSION 2026-11-27 17:56 · paste ALL of this file, replacing everything =====
+// ===== TBTgen sheet script · VERSION 2026-12-02 06:56 · paste ALL of this file, replacing everything =====
 /**
  * TBTgen helpers for the Trivia Bank Google Sheet.
  *
@@ -238,7 +238,7 @@ function showKey_(key) {
 }
 
 // Bump when this script changes; TBTgen compares it with the version it expects (build.SCRIPT_VERSION).
-const SCRIPT_VERSION = '2026-11-27 17:56';
+const SCRIPT_VERSION = '2026-12-02 06:56';
 
 // A second, limited key that goes into the hosts' scorekeeper pages: it can only send a night's results
 // (submit_results), never read or change anything else. Made on first use; "Make a new generator key" doesn't
@@ -248,6 +248,12 @@ function resultsKey_() {
   let k = props.getProperty('TBTGEN_RESULTS_KEY');
   if (!k) { k = makeKey_(); props.setProperty('TBTGEN_RESULTS_KEY', k); }
   return k;
+}
+
+// The token in one night's scorekeeper page: lets that page send results for that venue and date only.
+function nightToken_(venue, date) {
+  return Utilities.computeHmacSha256Signature(String(venue) + '|' + String(date), resultsKey_())
+    .map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
 }
 
 function keyOk_(given) {
@@ -313,7 +319,7 @@ function doPost(e) {
   try {
     const body = JSON.parse(e.postData.contents);
     if (body.action === 'submit_results' && typeof body.token === 'string' &&
-        (keyOk_(body.token) || body.token === resultsKey_())) {
+        (keyOk_(body.token) || body.token === nightToken_(body.venue_id, body.date))) {
       lock.waitLock(20000);
       return json_(submitResults_(body));
     }
@@ -341,6 +347,7 @@ function submitResults_(body) {
   const venue = String(body.venue_id || '').trim(), date = String(body.date || '').trim();
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(venue) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('bad venue or date');
   const list = (body.teams || []).slice(0, 250);
+  if (!list.length) throw new Error('no teams in the results');
   const tinfo = tabInfo_('Teams');
   const trows = tableRows_(tinfo.sh);
   const key = s => String(s || '').trim().replace(/^'/, '').toLowerCase();
@@ -350,18 +357,23 @@ function submitResults_(body) {
     if (String(t.venue_id) !== venue) return;
     [t.name].concat(String(t.aliases || '').split(',')).forEach(n => { if (key(n)) known[key(n)] = String(t.team_id); });
   });
-  const ids = new Set(trows.map(t => String(t.team_id)));
+  const ids = new Set(trows.filter(t => String(t.venue_id) === venue).map(t => String(t.team_id)));  // this venue's teams only
   const fresh = [];
   list.forEach(t => {
     t.name = String(t.name || '').trim().slice(0, 80);
     if (t.team_id && ids.has(String(t.team_id))) return;
     t.team_id = known[key(t.name)] || '';
-    if (!t.team_id && t.name) fresh.push(t);
+    if (!t.team_id && t.name && !fresh.some(f => key(f.name) === key(t.name))) fresh.push(t);  // one new team per name
   });
+  const who = list.filter(t => t.team_id || t.name).map(t => t.team_id || 'new:' + key(t.name));
+  const dup = list.find((t, i) => who.indexOf(t.team_id || 'new:' + key(t.name)) !== who.lastIndexOf(t.team_id || 'new:' + key(t.name)));
+  if (dup) throw new Error('team listed twice: ' + dup.name);   // checked before anything is written
   if (fresh.length) {
     const r = appendRows_('Teams', fresh.map(t => ({ name: t.name, venue_id: venue })));
-    fresh.forEach((t, i) => { t.team_id = r.ids[i]; known[key(t.name)] = r.ids[i]; });
+    fresh.forEach((t, i) => { known[key(t.name)] = r.ids[i]; });
+    list.forEach(t => { if (!t.team_id && t.name) t.team_id = known[key(t.name)] || ''; });
   }
+
   const rows = list.filter(t => t.team_id).map(t => ({
     team_id: t.team_id, players: numOr(t.players, 99), round1: numOr(t.round1, 999), round2: numOr(t.round2, 999),
     round3: numOr(t.round3, 999), tiebreak: numOr(t.tiebreak, 100000),

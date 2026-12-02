@@ -332,13 +332,19 @@ def save_night(body):
     for t in (body.get("teams") or [])[:250]:
         name = str(t.get("name") or "").strip()[:80]
         tid = str(t.get("team_id") or "").strip()
-        if tid not in scores.teams(bank):
+        known_team = scores.teams(bank).get(tid)
+        played_here = any(str(r.get("team_id")) == tid and r.get("venue_id") == venue_id for r in bank.get("Results", []))
+        if not known_team or (known_team.get("venue_id") != venue_id and not played_here):   # unknown, or another venue's
             tid = scores.find_team(bank, name, venue_id) or ""
         if not tid and not name:
             continue
         rows.append({"team_id": tid, "_name": name, **{k: t.get(k, "") for k in ("players", "round1", "round2", "round3", "tiebreak")}})
         if not tid:
             fresh.append(rows[-1])
+    who = [r["team_id"] or "new:" + r["_name"].lower() for r in rows]   # checked before anything is written
+    twice = sorted({r["_name"] or r["team_id"] for r, k in zip(rows, who) if who.count(k) > 1})
+    if twice:
+        raise ValueError("listed twice: " + ", ".join(twice))
     seen = {}
     for r in fresh:   # the same new name twice in one night = one team
         key = r["_name"].lower()
@@ -1177,7 +1183,7 @@ def main():
 
 PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TBTgen</title><link rel="icon" type="image/png" href="/logo.png">
+<title>TBTgen</title><meta name="referrer" content="no-referrer"><link rel="icon" type="image/png" href="/logo.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="apple-mobile-web-app-title" content="TBTgen">
 <style>
 :root{--bg:#f6f5f2;--card:#fff;--ink:#1d1d1f;--muted:#6b6b70;--line:#e3e1dc;--accent:#c2185b;--accent-ink:#fff;

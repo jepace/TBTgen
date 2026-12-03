@@ -599,6 +599,20 @@ def api_import_run(name):
     return r
 
 
+def pick_decks():
+    """Mac file picker for one or more decks (.key / .pptx); returns their paths."""
+    if sys.platform != "darwin":
+        raise ValueError("picking files needs a Mac: type or paste the deck paths instead, one per line")
+    script = ('set fs to choose file with prompt "Pick the deck(s) to import" of type '
+              '{"key", "pptx", "com.apple.keynote.key", "com.apple.iwork.keynote.key", '
+              '"org.openxmlformats.presentationml.presentation"} with multiple selections allowed\n'
+              'set out to ""\nrepeat with f in fs\nset out to out & POSIX path of f & linefeed\nend repeat\nreturn out')
+    p = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=600)
+    if p.returncode != 0:
+        raise ValueError("no decks picked")
+    return [x.rstrip("/") for x in p.stdout.splitlines() if x.strip()]
+
+
 def pick_folder():
     if sys.platform != "darwin":
         raise ValueError("folder picking needs a Mac: type or paste the folder path instead")
@@ -1016,20 +1030,27 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self.send_json({"error": f"AI request failed: {e}"}, 500)
             return self.send_json({"error": "not found"}, 404)
+        if path == "/api/pick-decks":
+            try:
+                return self.send_json({"paths": pick_decks()})
+            except (ValueError, OSError, subprocess.SubprocessError) as e:
+                return self.send_json({"error": str(e)}, 400)
         if path == "/api/pick-folder":
             try:
                 return self.send_json({"path": pick_folder()})
             except (ValueError, OSError, subprocess.SubprocessError) as e:
                 return self.send_json({"error": str(e)}, 400)
         if path == "/api/import/scan":
-            folders = [f for f in body.get("folders", []) if str(f).strip()]
+            folders = [str(f).strip() for f in body.get("folders", []) if str(f).strip()][:200]
             if not folders:
-                return self.send_json({"error": "give a folder to scan"}, 400)
+                return self.send_json({"error": "choose the deck(s) or folder to scan"}, 400)
             args = []
             if body.get("pictures"):
                 args.append("--pictures")
             if body.get("clips"):
                 args.append("--clips")
+            if body.get("again"):
+                args.append("--again")
             args += ["--", *folders]  # a folder name starting with "-" stays a folder
             job = start_job("import", f"Reading decks in {', '.join(Path(f).name or f for f in folders)}", args,
                             script="import_decks.py")
@@ -1364,10 +1385,13 @@ th.asc::after{content:" ▲";font-size:.75em}th.desc::after{content:" ▼";font-
 <!-- ============================== IMPORT -->
 <section data-pane="import" class="hidden">
 <div class="card"><h2>Import old decks</h2>
-  <p class="muted small" style="margin-top:0">Reads Keynote (.key) and PowerPoint (.pptx) game decks in a folder and its sub-folders, finds the
-  categories, questions and answers, and merges repeats. Nothing is added to the bank until you pick categories and click Add.</p>
-  <div class="pickrow" style="margin-bottom:10px"><input type="text" id="imFolder" placeholder="/Users/troy/Documents/Trivia decks">
-    <button id="imPick">Choose folder…</button></div>
+  <p class="muted small" style="margin-top:0">Reads Keynote (.key) and PowerPoint (.pptx) game decks and finds their categories, questions and
+  answers. Pick one deck, a few, or a whole folder. Nothing is added to the bank until you pick categories and click Add.
+  Decks you've already added are skipped.</p>
+  <div class="row" style="margin-bottom:6px"><strong class="small">What to scan</strong><span class="spacer"></span>
+    <button id="imPickDecks" class="primary">Choose decks…</button><button id="imPick">Choose folder…</button><button id="imClear" class="sm">Clear</button></div>
+  <textarea id="imFolder" rows="3" placeholder="Choose decks or a folder, or paste paths here (one per line)" style="width:100%;font:13px ui-monospace,monospace"></textarea>
+  <div class="row" style="margin:6px 0 10px"><label class="row small" style="gap:6px"><input type="checkbox" id="imAgain"> scan again even if already added to the bank</label></div>
   <div class="row" style="margin-bottom:6px"><label class="row small" style="gap:6px"><input type="checkbox" id="imPics" checked> Import pictures</label>
     <label class="row small" style="gap:6px"><input type="checkbox" id="imClips"> Import song &amp; movie clips</label></div>
   <div class="hint muted small" style="margin-bottom:12px">Pictures and clips are optional: unticked, they're only counted, so you can see how much space they'd take first.
@@ -2195,9 +2219,14 @@ async function loadImportTab(){$("#imFolder").value=$("#imFolder").value||store.
     <td style="text-align:right"><button class="sm">Open</button></td></tr>`).join("")}</tbody></table>`:"None yet.";
   $$("#imRuns [data-run]").forEach(tr=>tr.onclick=()=>showImport(tr.dataset.run));
   if(!S.imRun&&r.runs.length)showImport(r.runs[0].name)}
-$("#imPick").onclick=async()=>{const r=await post("/api/pick-folder");if(r.error){toast(r.error,true);return}$("#imFolder").value=r.path;store.set("imFolder",r.path)};
-$("#imScan").onclick=async()=>{const f=$("#imFolder").value.trim();if(!f){toast("Choose or type a folder first",true);return}store.set("imFolder",f);
-  const r=await post("/api/import/scan",{folders:[f],pictures:$("#imPics").checked,clips:$("#imClips").checked});if(r.error){toast(r.error,true);return}
+const imPaths=()=>$("#imFolder").value.split("\n").map(x=>x.trim()).filter(Boolean);
+const imSet=list=>{$("#imFolder").value=[...new Set(list)].join("\n");store.set("imFolder",$("#imFolder").value)};
+$("#imPick").onclick=async()=>{const r=await post("/api/pick-folder");if(r.error){toast(r.error,true);return}imSet([...imPaths(),r.path])};
+$("#imPickDecks").onclick=async()=>{const r=await post("/api/pick-decks");if(r.error){toast(r.error,true);return}imSet([...imPaths(),...r.paths])};
+$("#imClear").onclick=()=>imSet([]);
+$("#imScan").onclick=async()=>{const list=imPaths();if(!list.length){toast("Choose the deck(s) or a folder first",true);return}imSet(list);
+  const f=list.length===1?list[0]:`${list.length} items`;
+  const r=await post("/api/import/scan",{folders:list,pictures:$("#imPics").checked,clips:$("#imClips").checked,again:$("#imAgain").checked});if(r.error){toast(r.error,true);return}
   $("#imProgress").classList.remove("hidden");$("#imBar").style.width="0";$("#imPTitle").textContent="Reading "+(f.split("/").filter(Boolean).pop()||f)+"…";$("#imPct").textContent="";
   S.imRun=null;S.imData=null;$("#imSummary").classList.add("hidden");$("#imCats").classList.add("hidden");$("#imErr").innerHTML="";
   $("#runcard").classList.remove("hidden");$("#log").innerHTML="";$("#runfiles").innerHTML="";S.polling=setInterval(poll,800);poll();setBusy(true)};
@@ -2300,9 +2329,12 @@ async function poll(){const j=await get("/api/job");$("#runtitle").textContent=j
     $("#runtitle").textContent=j.rc!==0?`${j.title}: stopped, see the messages below`:
       j.kind==="video"||j.kind==="import"?`${j.title}: done`:decks?`Done: ${decks} deck${decks>1?"s":""} built${warns?`, ${warns} warning${warns>1?"s":""}`:""}`:
       warns?`Check finished: ${warns} warning${warns>1?"s":""}`:"Check finished: no problems found";
-    if(j.kind==="import"){$("#imPTitle").textContent=j.rc===0?"Scan finished":"Scan failed";
+    if(j.kind==="import"){$("#imPTitle").textContent=j.rc!==0?"Scan failed":j.import_dir?"Scan finished":"Nothing new to scan";
       if(j.rc!==0){const msg=j.lines.filter(l=>l.trim()).slice(-4);
         $("#imErr").innerHTML=`<div class="note bad" style="margin-bottom:8px">${msg.length?msg.map(esc).join("<br>"):"The scan stopped without a message."}</div>`}
+      if(j.rc===0){const i=j.lines.findIndex(l=>l.startsWith("Skipped "));   // decks left out because they're already in the bank
+        if(i>=0){const names=j.lines.slice(i+1).filter(l=>/^\s{3}/.test(l)).map(l=>l.trim());
+          $("#imErr").innerHTML=`<div class="note" style="margin-bottom:8px">${esc(j.lines[i])}${names.length?"<br>"+names.map(esc).join("<br>"):""}</div>`}}
       if(j.rc===0&&j.import_dir){$("#imBar").style.width="100%";S.imRun=j.import_dir;await loadImportTab();showImport(j.import_dir)}}
     if(j.kind==="video"){$("#vTitle").textContent=j.rc===0?"Video ready":"Video failed: see the messages below";
       if(j.rc===0){$("#vBar").style.width="100%";await loadVideoTab();playVideo(S.sets.find(s=>s.set_id===$("#vSet").value))}}

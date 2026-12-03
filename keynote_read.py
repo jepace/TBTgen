@@ -502,6 +502,26 @@ def read_pptx(path):
     return slides
 
 
+def fingerprint(path):
+    """A hash of a deck's contents, cheap even for huge decks: the slide data (Keynote index / PowerPoint slide XML)
+    in full, plus the name and size of every picture and clip (and the zip checksum, for .pptx) rather than reading
+    them. Changes when the slides change; stays the same when the deck is moved, renamed or copied."""
+    import hashlib
+    h = hashlib.sha256()
+    p = Path(path)
+    if p.suffix.lower() == ".pptx":
+        with zipfile.ZipFile(p) as z:
+            for info in sorted(z.infolist(), key=lambda i: i.filename):
+                h.update(f"{info.filename}|{info.file_size}|{info.CRC}\n".encode())
+        return h.hexdigest()
+    pkg = _Package(p)
+    for name, data in sorted(pkg.iwa_files()):
+        h.update(name.encode() + b"\0" + data)
+    for name in sorted(pkg.data_files()):
+        h.update(f"{name}|{pkg.size(name)}\n".encode())
+    return h.hexdigest()
+
+
 def read_deck(path):
     p = Path(path)
     if p.suffix.lower() == ".pptx":

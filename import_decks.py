@@ -277,6 +277,24 @@ def load_bank_quietly():
 ICLOUD_STUB = re.compile(r"^\.(.+\.(?:key|pptx))\.icloud$", re.I)
 
 
+ADDED = ROOT / "imports" / "added_decks.json"   # decks already added to the bank: {fingerprint: {"name", "file", "added", "run"}}
+
+
+def added_decks():
+    try:
+        return json.loads(ADDED.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def deck_id(path):
+    """A deck is known by its contents (keynote_read.fingerprint): edited -> new; moved or copied -> still done."""
+    try:
+        return kr.fingerprint(Path(path).expanduser())
+    except Exception:
+        return "path:" + str(Path(path).expanduser().resolve())
+
+
 def find_decks(folders):
     """Returns (decks, cloud_only): cloud_only are decks iCloud hasn't downloaded to this Mac (older macOS shows
     them as hidden ".Name.key.icloud" placeholder files, which can't be read)."""
@@ -309,9 +327,23 @@ def main():
     ap.add_argument("--clips", action="store_true", help="also import song and movie clips")
     ap.add_argument("--out", help="output folder (default imports/<date-time>)")
     ap.add_argument("--no-bank", action="store_true", help="don't compare with the current question bank")
+    ap.add_argument("--again", action="store_true", help="also scan decks already added to the bank")
     a = ap.parse_args()
 
     decks, cloud_only = find_decks(a.folders)
+    done = {} if a.again else added_decks()
+    ids = {d: deck_id(d) for d in decks}
+    skipped = [d for d in decks if ids[d] in done]
+    if skipped:
+        print(f"Skipped {len(skipped)} deck(s) already added to the bank, unchanged since (tick 'scan again' to include them):")
+        for d in skipped[:15]:
+            print(f"   {d.name}  (added {done[ids[d]].get('added', '?')})")
+        if len(skipped) > 15:
+            print(f"   … and {len(skipped) - 15} more")
+        decks = [d for d in decks if ids[d] not in done]
+        if not decks:
+            print("Nothing new to scan: every deck here was already added to the bank.")
+            return
     if cloud_only:
         print(f"WARNING: {len(cloud_only)} deck(s) are in iCloud but not downloaded to this Mac, so they're skipped:")
         for c in cloud_only[:10]:
@@ -386,6 +418,7 @@ def main():
         d.pop("categories")
         d["category_keys"] = cat_keys
         d["lineup"] = lineup   # the deck's categories in game order, with round and question numbers
+        d["fingerprint"] = ids.get(path) or deck_id(path)
         deck_rows.append(d)
 
     for c in categories.values():  # already in the bank? (same title and all the same questions)
@@ -558,5 +591,14 @@ def apply_import(run_dir, category_keys, bank, writer, history=False):
             else:
                 build.record_usage_xlsx(usage, ROOT / "trivia_bank.xlsx")
     applied_path.write_text(json.dumps(applied, indent=1))
+    # remember the decks whose categories are now in the bank, so later scans skip them
+    added = set(applied["categories"])
+    done = added_decks()
+    for d in r.get("decks", []):
+        if d.get("fingerprint") and set(d.get("category_keys") or []) & added:
+            done.setdefault(d["fingerprint"], {"name": d.get("name"), "file": d.get("file"),
+                                               "added": dt.date.today().isoformat(), "run": run_dir.name})
+    ADDED.parent.mkdir(parents=True, exist_ok=True)
+    ADDED.write_text(json.dumps(done, indent=1))
     return {"questions_added": len(ids), "questions_reused": len(need) - len(ids), "categories_added": len(cat_ids),
             "categories_reused": len(cats) - len(cat_ids), "history_rows": len(usage)}

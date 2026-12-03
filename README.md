@@ -161,7 +161,9 @@ Needs ffmpeg. Uses Trebuchet MS / Savoye LET / Brush Script when the computer ha
 Song/movie clips and web photos may be copyrighted: fine for private use, risky to publish.
 
 ## Importing old decks
-`python3 import_decks.py FOLDER [--pictures] [--clips]` or the app's **Import** tab ("Choose folder…" on a Mac).
+`python3 import_decks.py DECK_OR_FOLDER... [--pictures] [--clips] [--again]` or the app's **Import** tab:
+**Choose decks…** (one or several files) or **Choose folder…** (everything inside). Decks already added to the bank are
+skipped, recognised by their contents (edited → scanned again; moved or renamed → still skipped); tick "scan again" to include them.
 Reads Keynote (.key, folder or single-file; Keynote 6+ fully, '09-era best effort) and PowerPoint (.pptx) decks
 directly, with no Keynote needed. "Questions 1 - 5" intros give the categories, "Question N" slides the questions
 (+ picture/clip; subtext styled italic or smaller at the end of the question, like "One Point Each!", and any

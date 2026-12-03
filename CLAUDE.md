@@ -124,6 +124,10 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
   (MAX_INDEX, snappy declared length). Delete buttons (Sets: refused while scheduled; Files: moved to ~/.Trash, only inside out/).
 - Set IDs = the Monday of the week (2026-12-07; -B/-C for more that week); app nextSetId()/setWeek() ("week of Mon, Dec 7");
   table_rows turns date-valued set_id cells into yyyy-mm-dd. Live sheet sets renamed 2026-W48-A -> 2026-11-23, W49-A -> 2026-11-30.
+- Import tab REDESIGNED around decks -> sets (user: categories view was confusing): pick decks/folder, live list from
+  DECK_DONE json lines (JOB["decks"]), then one card per deck (api_import_run -> deck_view via import_deck_view(): rounds,
+  in-bank/new categories, tiebreakers, problems, same_set or proposed_set) and one Add (deck_sets, category_keys=[]).
+  No category picking any more. Older notes:
 - Import tab: names the scanned deck(s) + paths; one deck -> categories in game order (deck "lineup": round/first/last);
   a scan clears old results and a failed scan shows why (#imErr). find_decks accepts a .key package path itself.
   Import picks specific decks (Mac multi-file picker /api/pick-decks) or folders; textarea = one path per line. Decks already

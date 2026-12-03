@@ -402,6 +402,7 @@ def main():
         except Exception as e:
             deck_rows.append({"file": str(path), "name": path.name, "error": str(e), "problems": [f"couldn't read: {e}"],
                               "unknown": [], "counts": {}, "slides": 0, "date": "", "date_source": "", "venue_guess": ""})
+            print("DECK_DONE " + json.dumps({"name": path.name, "error": str(e)}), flush=True)
             continue
         appearance = {"deck": path.name, "file": str(path), "date": d["date"], "venue": d["venue_guess"]}
         cat_keys, lineup = [], []
@@ -450,6 +451,13 @@ def main():
         d["lineup"] = lineup   # the deck's categories in game order, with round and question numbers
         d["fingerprint"] = ids.get(path) or deck_id(path)
         deck_rows.append(d)
+        # one line per deck as it's read, for the app's live list
+        print("DECK_DONE " + json.dumps({"name": path.name, "date": d["date"],
+                                         "venue": next((n[0] for vid, n in venues if vid == d["venue_guess"] and n and n[0]),
+                                                       d["venue_guess"]),
+                                         "categories": len(lineup), "questions": d["counts"].get("question", 0),
+                                         "tiebreakers": len(d.get("tiebreakers") or []),
+                                         "problems": len(d["problems"]) + len(d["unknown"])}), flush=True)
 
     for c in categories.values():  # already in the bank? (same title and all the same questions)
         c["existing"] = all(questions[k]["existing_id"] for k in c["questions"])

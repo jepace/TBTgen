@@ -596,7 +596,75 @@ def api_import_run(name):
         c["new_questions"] = sum(1 for k in c["questions"] if not r["questions"][k]["in_bank"])
     r["name"] = d.name
     r["has_review"] = (d / "review.xlsx").exists()
+    try:
+        r["deck_view"] = import_deck_view(r, bank, applied)
+    except Exception as e:   # the old, category view still works
+        r["deck_view"], r["deck_view_error"] = [], str(e)
     return r
+
+
+def import_deck_view(r, bank, applied):
+    """Each scanned deck as the set it would become: categories round by round (in the bank already, or new),
+    tiebreakers, problems, and the set it matches or the new set's name."""
+    import import_decks as imp
+    existing_q = {imp.qkey(q["question"], q["answer"]): qid for qid, q in bank["qs"].items()}
+    qid_of = {**existing_q, **applied.get("questions", {})}
+    sigs = {(imp.norm(c.get("title", "")), tuple(l["question_id"] for l in bank["links"].get(cid, []))): cid
+            for cid, c in bank["cats"].items()}
+    set_sigs = {}
+    for sid, rows in bank["sets"].items():
+        sig = tuple(sorted((int(x["round"] or 0), int(x["slot"] or 0), str(x["category_id"]), build.is_yes(x.get("bonus")))
+                           for x in rows))
+        set_sigs.setdefault(sig, sid)
+    cats = {c["key"]: c for c in r["categories"]}
+    done = imp.added_decks()
+    taken = set(bank["sets"])
+    labels = cat_labels(bank)
+    out = []
+    for d in r["decks"]:
+        if d.get("error") or not d.get("lineup"):
+            out.append({"file": d.get("file", ""), "name": d.get("name", ""), "error": d.get("error") or "no categories found",
+                        "problems": d.get("problems", [])})
+            continue
+        rows, slots, resolved = [], [], True
+        for rnd in sorted({l["round"] for l in d["lineup"] if l.get("round") is not None}):
+            in_round = sorted((l for l in d["lineup"] if l.get("round") == rnd), key=lambda l: l.get("first") or 0)
+            for slot, l in enumerate(in_round, 1):
+                c = cats.get(l["key"], {})
+                qids = tuple(qid_of.get(k) for k in c.get("questions", []))
+                cid = applied.get("categories", {}).get(l["key"]) or (sigs.get((imp.norm(c.get("title", "")), qids))
+                                                                       if qids and all(qids) else None)
+                resolved = resolved and bool(cid)
+                slots.append((int(rnd), slot, cid or "", bool(l.get("bonus"))))
+                rows.append({"round": rnd, "slot": slot, "first": l.get("first"), "last": l.get("last"),
+                             "bonus": bool(l.get("bonus")), "title": c.get("title", "?"), "type": c.get("type", ""),
+                             "in_bank": labels.get(cid, cid) if cid else "", "category_id": cid or "",
+                             "new_questions": sum(1 for q in qids if not q),
+                             "questions": [{"question": r["questions"][k]["question"], "answer": r["questions"][k]["answer"],
+                                            "in_bank": qid_of.get(k, "")} for k in c.get("questions", [])]})
+        same = set_sigs.get(tuple(sorted(slots))) if resolved else None
+        proposed = ""
+        if not same:
+            try:
+                monday = build.as_date(d.get("date") or dt.date.today())
+            except ValueError:
+                monday = dt.date.today()
+            monday -= dt.timedelta(days=monday.weekday())
+            for suffix in ["", "-B", "-C", "-D", "-E", "-F", "-G", "-H", "-I", "-J"]:
+                if str(monday) + suffix not in taken:
+                    proposed = str(monday) + suffix
+                    taken.add(proposed)
+                    break
+        v = bank["venues"].get(d.get("venue_guess") or "", {})
+        out.append({"file": d["file"], "name": d["name"], "date": d.get("date", ""), "date_source": d.get("date_source", ""),
+                    "venue_id": d.get("venue_guess", ""), "venue": build.plain(v.get("name", "")) if v else "",
+                    "added": (done.get(d.get("fingerprint") or "") or {}).get("added", ""),
+                    "categories": rows, "tiebreakers": [{"question": q, "answer": a} for q, a in d.get("tiebreakers") or []],
+                    "problems": list(d.get("problems", [])) + [f"slide {u['slide']}: {u['text']}" for u in d.get("unknown", [])],
+                    "same_set": same or "", "proposed_set": proposed,
+                    "new_categories": sum(1 for x in rows if not x["category_id"]),
+                    "new_questions": sum(x["new_questions"] for x in rows)})
+    return out
 
 
 def pick_decks():
@@ -685,7 +753,7 @@ def start_job(kind, title, args, script="build.py"):
         if not JOB["done"]:
             return None
         JOB.update(id=JOB["id"] + 1, kind=kind, title=title, lines=[], done=False, rc=None, files=[], progress=None,
-                   import_dir=None)
+                   import_dir=None, decks=[], reading="")
         job_id = JOB["id"]
 
     def run():
@@ -695,10 +763,17 @@ def start_job(kind, title, args, script="build.py"):
         for line in p.stdout:
             line = line.rstrip("\n")
             with JOB_LOCK:
-                m = re.match(r"(?:video|deck): (\d+)/(\d+)", line)
+                m = re.match(r"(?:video|deck): (\d+)/(\d+) ?(.*)", line)
                 if m:
                     JOB["progress"] = [int(m.group(1)), int(m.group(2))]
+                    JOB["reading"] = m.group(3)
                     continue  # don't flood the log
+                if line.startswith("DECK_DONE "):
+                    try:
+                        JOB["decks"].append(json.loads(line[len("DECK_DONE "):]))
+                    except ValueError:
+                        pass
+                    continue
                 if line.startswith("IMPORT_DIR "):
                     JOB["import_dir"] = Path(line[len("IMPORT_DIR "):]).name
                     continue
@@ -1385,24 +1460,25 @@ th.asc::after{content:" ▲";font-size:.75em}th.desc::after{content:" ▼";font-
 
 <!-- ============================== IMPORT -->
 <section data-pane="import" class="hidden">
-<div class="card"><h2>Import old decks</h2>
-  <p class="muted small" style="margin-top:0">Reads Keynote (.key) and PowerPoint (.pptx) game decks and finds their categories, questions and
-  answers. Pick one deck, a few, or a whole folder. Nothing is added to the bank until you pick categories and click Add.
-  Decks you've already added are skipped.</p>
-  <div class="row" style="margin-bottom:6px"><strong class="small">What to scan</strong><span class="spacer"></span>
-    <button id="imPickDecks" class="primary">Choose decks…</button><button id="imPick">Choose folder…</button><button id="imClear" class="sm">Clear</button></div>
-  <textarea id="imFolder" rows="3" placeholder="Choose decks or a folder, or paste paths here (one per line)" style="width:100%;font:13px ui-monospace,monospace"></textarea>
-  <div class="row" style="margin:6px 0 10px"><label class="row small" style="gap:6px"><input type="checkbox" id="imAgain"> scan again even if already added to the bank</label></div>
-  <div class="row" style="margin-bottom:6px"><label class="row small" style="gap:6px"><input type="checkbox" id="imPics" checked> Import pictures</label>
-    <label class="row small" style="gap:6px"><input type="checkbox" id="imClips"> Import song &amp; movie clips</label></div>
-  <div class="hint muted small" style="margin-bottom:12px">Pictures and clips are optional: unticked, they're only counted, so you can see how much space they'd take first.
-    Clips (especially movies) are the big ones.</div>
-  <div class="row"><button class="primary" id="imScan">Scan decks</button><span class="muted small" id="imRunsHint"></span></div></div>
-<div class="card hidden" id="imProgress"><div id="imErr"></div><div class="row" style="margin-bottom:8px"><strong id="imPTitle">Reading decks…</strong><span class="spacer"></span>
-  <span class="muted small" id="imPct"></span></div><div class="bar"><i id="imBar"></i></div></div>
-<div class="card hidden" id="imSummary"></div>
-<div class="card hidden" id="imCats"></div>
-<div class="card"><h2>Earlier scans</h2><div id="imRuns" class="muted small">None yet.</div></div>
+<div class="card"><h2 style="margin-bottom:4px">Import old decks</h2>
+  <p class="muted small" style="margin:0 0 12px">Each deck becomes a set in the bank: its categories, questions, bonus round and tiebreakers,
+    so TBTgen can rebuild that game. Nothing changes until you click Add.</p>
+  <div class="row"><button id="imPickDecks" class="primary">Choose decks…</button><button id="imPick">Choose folder…</button>
+    <span class="spacer"></span><button class="primary" id="imScan">Scan</button></div>
+  <div id="imChosen" class="small" style="margin-top:10px"></div>
+  <details style="margin-top:8px"><summary class="small muted">Options</summary><div style="margin-top:8px">
+    <textarea id="imFolder" rows="3" placeholder="Paths to scan, one per line (filled in by the buttons above)" style="width:100%;font:12px ui-monospace,monospace"></textarea>
+    <div class="row small" style="margin-top:6px;gap:14px"><label class="row" style="gap:6px"><input type="checkbox" id="imPics" checked> import pictures</label>
+      <label class="row" style="gap:6px"><input type="checkbox" id="imClips"> import song &amp; movie clips (big)</label>
+      <label class="row" style="gap:6px"><input type="checkbox" id="imAgain"> scan decks already added again</label>
+      <label class="row" style="gap:6px" title="Puts each night on the Schedule and logs its questions as played at that venue (venue + date from the file name)"><input type="checkbox" id="imHistory" checked> record each night as played</label></div></div></details>
+</div>
+<div class="card hidden" id="imLive"><div class="row" style="margin-bottom:8px"><strong id="imLiveTitle">Reading…</strong><span class="spacer"></span><span class="muted small" id="imPct"></span></div>
+  <div class="bar"><i id="imBar"></i></div><div id="imErr" style="margin-top:8px"></div><div id="imLiveList" style="margin-top:8px"></div></div>
+<div id="imDecks"></div>
+<div class="card hidden" id="imAddBar" style="position:sticky;bottom:10px;z-index:5"><div class="row"><span id="imAddInfo" class="small"></span><span class="spacer"></span>
+  <button class="primary" id="imAdd">Add</button></div></div>
+<details class="card"><summary><strong>Earlier scans</strong></summary><div id="imRuns" class="muted small" style="margin-top:8px">None yet.</div></details>
 </section>
 
 <!-- ============================== SETTINGS -->
@@ -2214,87 +2290,73 @@ async function aiIdeas(){if(!await aiReady())return;
 
 /* ---------- import ---------- */
 const MB=b=>b>=1e9?(b/1e9).toFixed(1)+" GB":(b/1e6).toFixed(1)+" MB";
-async function loadImportTab(){$("#imFolder").value=$("#imFolder").value||store.get("imFolder","");const r=await get("/api/import/runs");
+async function loadImportTab(){$("#imFolder").value=$("#imFolder").value||store.get("imFolder","");showChosen();const r=await get("/api/import/runs");
   $("#imRuns").innerHTML=r.runs.length?`<table><tbody>${r.runs.map(x=>`<tr class="click" data-run="${esc(x.name)}"><td><strong>${esc(x.decks===1&&x.deck_names&&x.deck_names[0]?x.deck_names[0]:`${x.decks} decks`)}</strong>
-    <div class="small muted">${esc((x.folders||[]).join(", "))}</div><div class="small muted">scanned ${esc(x.created.replace("T"," "))}</div></td><td class="small">${x.decks} decks · ${x.categories} categories · ${x.questions} questions</td>
-    <td style="text-align:right"><button class="sm">Open</button></td></tr>`).join("")}</tbody></table>`:"None yet.";
+    <div class="small muted">scanned ${esc(x.created.replace("T"," "))}</div></td><td style="text-align:right"><button class="sm">Show</button></td></tr>`).join("")}</tbody></table>`:"None yet.";
   $$("#imRuns [data-run]").forEach(tr=>tr.onclick=()=>showImport(tr.dataset.run));
-  if(!S.imRun&&r.runs.length)showImport(r.runs[0].name)}
+  if(!S.imRun&&r.runs.length&&!S.imScanning)showImport(r.runs[0].name)}
 const imPaths=()=>$("#imFolder").value.split("\n").map(x=>x.trim()).filter(Boolean);
-const imSet=list=>{$("#imFolder").value=[...new Set(list)].join("\n");store.set("imFolder",$("#imFolder").value)};
-$("#imPick").onclick=async()=>{const r=await post("/api/pick-folder");if(r.error){toast(r.error,true);return}imSet([...imPaths(),r.path])};
-$("#imPickDecks").onclick=async()=>{const r=await post("/api/pick-decks");if(r.error){toast(r.error,true);return}imSet([...imPaths(),...r.paths])};
-$("#imClear").onclick=()=>imSet([]);
-$("#imScan").onclick=async()=>{const list=imPaths();if(!list.length){toast("Choose the deck(s) or a folder first",true);return}imSet(list);
-  const f=list.length===1?list[0]:`${list.length} items`;
+const imSet=list=>{$("#imFolder").value=[...new Set(list)].join("\n");store.set("imFolder",$("#imFolder").value);showChosen()};
+function showChosen(){const l=imPaths();$("#imChosen").innerHTML=l.length?l.map((x,i)=>`<div class="row" style="gap:6px;margin:2px 0">
+    <span>${/\.(key|pptx)\/?$/i.test(x)?"🗂":"📁"} <strong>${esc(x.replace(/\/$/,"").split("/").pop())}</strong> <span class="muted mono" style="font-size:11px">${esc(x)}</span></span>
+    <button class="sm" data-unpick="${i}" title="Remove">✕</button></div>`).join(""):'<span class="muted">Nothing chosen yet.</span>';
+  $$("[data-unpick]").forEach(b=>b.onclick=()=>{const l2=imPaths();l2.splice(+b.dataset.unpick,1);imSet(l2)})}
+$("#imFolder").oninput=()=>{store.set("imFolder",$("#imFolder").value);showChosen()};
+$("#imPick").onclick=async()=>{const r=await post("/api/pick-folder");if(r.error){toast(r.error,true);return}imSet([r.path])};
+$("#imPickDecks").onclick=async()=>{const r=await post("/api/pick-decks");if(r.error){toast(r.error,true);return}imSet(r.paths)};
+$("#imScan").onclick=async()=>{const list=imPaths();if(!list.length){toast("Choose decks or a folder first",true);return}
   const r=await post("/api/import/scan",{folders:list,pictures:$("#imPics").checked,clips:$("#imClips").checked,again:$("#imAgain").checked});if(r.error){toast(r.error,true);return}
-  $("#imProgress").classList.remove("hidden");$("#imBar").style.width="0";$("#imPTitle").textContent="Reading "+(f.split("/").filter(Boolean).pop()||f)+"…";$("#imPct").textContent="";
-  S.imRun=null;S.imData=null;$("#imSummary").classList.add("hidden");$("#imCats").classList.add("hidden");$("#imErr").innerHTML="";
-  $("#runcard").classList.remove("hidden");$("#log").innerHTML="";$("#runfiles").innerHTML="";S.polling=setInterval(poll,800);poll();setBusy(true)};
+  S.imRun=null;S.imData=null;S.imScanning=true;$("#imDecks").innerHTML="";$("#imAddBar").classList.add("hidden");$("#imErr").innerHTML="";$("#imLiveList").innerHTML="";
+  $("#imLive").classList.remove("hidden");$("#imBar").style.width="0";$("#imLiveTitle").textContent="Looking for decks…";$("#imPct").textContent="";
+  $("#log").innerHTML="";$("#runfiles").innerHTML="";S.polling=setInterval(poll,700);poll();setBusy(true)};   // the Import card shows progress itself
+// live list while a scan runs (from the job's DECK_DONE lines)
+function importLive(j){if(j.progress){const [a,b]=j.progress;$("#imBar").style.width=Math.round(100*(a-1)/b)+"%";$("#imPct").textContent=`${a} of ${b}`;
+    $("#imLiveTitle").textContent=j.done?"":`Reading ${j.reading||"…"}`;setBusy(true,`Import ${a}/${b}`)}
+  $("#imLiveList").innerHTML=(j.decks||[]).map(d=>`<div class="row small" style="gap:8px;margin:3px 0">${d.error?'<span class="bad-i">✗</span>':'<span class="ok-i">✓</span>'}
+    <strong>${esc(d.name)}</strong><span class="muted">${d.error?esc(d.error):`${d.date?fmtDate(d.date)+" · ":""}${d.venue?esc(d.venue)+" · ":""}${d.categories} categories · ${d.questions} questions${d.tiebreakers?` · ${d.tiebreakers} tiebreakers`:""}${d.problems?` · ${d.problems} to check`:""}`}</span></div>`).join("")}
+async function importFinished(j){S.imScanning=false;$("#imBar").style.width="100%";
+  const skipped=j.lines.findIndex(l=>l.startsWith("Skipped "));
+  if(skipped>=0)$("#imErr").innerHTML=`<div class="note">${esc(j.lines[skipped])}<br>${j.lines.slice(skipped+1).filter(l=>/^\s{3}/.test(l)).map(l=>esc(l.trim())).join("<br>")}</div>`;
+  if(j.rc!==0){$("#imLiveTitle").textContent="Scan failed";const msg=j.lines.filter(l=>l.trim()&&!/^\s{3}/.test(l)).slice(-3);
+    $("#imErr").innerHTML+=`<div class="note bad" style="margin-top:6px">${msg.map(esc).join("<br>")||"The scan stopped without a message."}</div>`;return}
+  if(!j.import_dir){$("#imLiveTitle").textContent="Nothing new to scan";return}
+  $("#imLiveTitle").textContent="Scan finished";S.imRun=j.import_dir;await loadImportTab();showImport(j.import_dir)}
 async function showImport(name){S.imRun=name;const r=await get("/api/import/run?name="+encodeURIComponent(name)).catch(e=>({error:String(e)}));
-  if(r.error){toast(r.error,true);return}S.imData=r;const qs=r.questions;
-  S.imDeckSets=new Set(r.decks.filter(d=>!d.error&&d.lineup&&d.lineup.length).map(d=>d.file));   // recreate each deck's set by default
-  const nq=Object.keys(qs).length,newq=Object.values(qs).filter(q=>!q.in_bank).length;
-  const probs=r.decks.flatMap(d=>d.problems.map(p=>[d.name,p])),unk=r.decks.flatMap(d=>d.unknown.map(u=>[d.name,`slide ${u.slide}: ${u.text}`]));
-  const err=r.decks.filter(d=>d.error).length;
-  const m=r.media;
-  $("#imSummary").classList.remove("hidden");
-  const what=r.decks.length===1?r.decks[0].name:`${r.decks.length} decks`;
-  $("#imSummary").innerHTML=`<div class="row" style="margin-bottom:4px"><h2 style="margin:0">Scan of ${esc(what)}</h2><span class="muted small">scanned ${esc(r.created.replace("T"," "))}</span><span class="spacer"></span>
-      ${r.has_review?`<button class="sm" id="imReview">Open review spreadsheet</button>`:""}</div>
-    <div class="small muted mono" style="margin-bottom:10px;word-break:break-all">${r.decks.length<=3?r.decks.map(d=>esc(d.file)).join("<br>"):esc((r.folders||[]).join(", "))}</div>
-    <div class="kv"><div>Decks</div><div>${r.decks.length}${err?` <span class="tag bad">${err} couldn't be read</span>`:""}</div>
-      <div>Categories</div><div>${r.categories.length}</div><div>Questions</div><div>${nq} · <strong>${newq} new</strong> · ${nq-newq} already in the bank</div>
-      <div>Pictures</div><div>${m.images.count} (${MB(m.images.bytes)}) ${m.images.imported?'<span class="tag ok">imported</span>':'<span class="tag">counted only</span>'}</div>
-      <div>Song &amp; movie clips</div><div>${m.clips.count} (${MB(m.clips.bytes)}) ${m.clips.imported?'<span class="tag ok">imported</span>':'<span class="tag">counted only</span>'}</div></div>
-    ${probs.length||unk.length?`<details style="margin-top:10px"><summary class="small">Check these: ${probs.length} problem${probs.length==1?"":"s"}${unk.length?`, ${unk.length} slide${unk.length==1?"":"s"} that look like questions but weren't recognised`:""}</summary>
-      <div class="small" style="margin-top:6px;max-height:260px;overflow:auto">${[...unk.map(x=>`<div style="color:var(--warn)">? ${esc(x[0])}: ${esc(x[1])}</div>`),...probs.map(x=>`<div class="muted">• ${esc(x[0])}: ${esc(x[1])}</div>`)].join("")}</div></details>`:""}
-    <details style="margin-top:6px" open><summary class="small">Decks <span class="muted">(ticked: also recreate the deck's set: same categories, rounds, bonus and tiebreakers)</span></summary><table style="margin-top:6px"><tbody>${r.decks.map(d=>`<tr><td class="c">${d.lineup&&d.lineup.length?`<input type="checkbox" data-dset="${esc(d.file)}" ${S.imDeckSets.has(d.file)?"checked":""} title="Recreate this deck's set">`:""}</td>
-      <td class="small">${esc(d.name)}<div class="muted mono" style="word-break:break-all">${esc(d.file)}</div>${d.lineup?`<div class="muted">${d.lineup.length} categories${d.tiebreakers&&d.tiebreakers.length?` · ${d.tiebreakers.length} tiebreakers`:""}</div>`:""}</td>
-      <td class="small">${esc(d.date)} <span class="muted">(${esc(d.date_source)})</span></td><td class="small">${esc(d.venue_guess||"")}</td>
-      <td class="small muted">${d.error?`<span style="color:var(--bad)">${esc(d.error)}</span>`:`${d.counts.question||0} questions · ${d.counts.answer||0} answers`}</td></tr>`).join("")}</tbody></table></details>`;
-  const rv=$("#imReview");if(rv)rv.onclick=()=>post("/api/import/open-review",{run:name});
-  $$("[data-dset]").forEach(cb=>cb.onchange=()=>{cb.checked?S.imDeckSets.add(cb.dataset.dset):S.imDeckSets.delete(cb.dataset.dset);renderImportCats()});
-  S.imSel=new Set(r.categories.filter(c=>!c.added_as&&c.new_questions>0).map(c=>c.key));renderImportCats()}
-function renderImportCats(){const r=S.imData;if(!r)return;const qs=r.questions,q=($("#imFilter")||{value:""}).value?.toLowerCase()||"",onlyNew=($("#imOnlyNew")||{checked:false}).checked;
-  // one deck: show its categories in game order, labelled like the deck (Round 1 · Questions 1-5)
-  const line=r.decks.length===1&&r.decks[0].lineup?r.decks[0].lineup:null,pos={};
-  if(line)line.forEach((l,i)=>{if(!(l.key in pos))pos[l.key]={i,label:`Round ${l.round??"?"} · Questions ${l.first}–${l.last}${l.bonus?" · bonus":""}`}});
-  let cats=r.categories.filter(c=>(!onlyNew||(!c.added_as&&c.new_questions>0))&&`${c.title} ${c.blurb}`.toLowerCase().includes(q));
-  if(line)cats=cats.slice().sort((a,b)=>((pos[a.key]||{i:1e9}).i)-((pos[b.key]||{i:1e9}).i));
-  const img=rel=>rel?`<img class="thumb" loading="lazy" style="width:54px;height:40px" src="/api/import/asset?run=${encodeURIComponent(r.name)}&name=${encodeURIComponent(rel)}&t=${T}" alt="">`:"";
-  $("#imCats").classList.remove("hidden");
-  $("#imCats").innerHTML=`<div class="row" style="margin-bottom:8px"><h2 style="margin:0">Categories found${line?" (in game order)":""}</h2><span class="spacer"></span>
-      <input type="search" id="imFilter" placeholder="Filter…" value="${esc(q)}" style="min-width:160px"><label class="row small" style="gap:5px"><input type="checkbox" id="imOnlyNew" ${onlyNew?"checked":""}> only new</label>
-      <button class="sm" id="imAll">Select all new</button><button class="sm" id="imNone">Select none</button></div>
-    <table><tbody>${cats.map(c=>{const st=c.added_as?`<span class="tag ok">added as ${esc(c.added_as)}</span>`:c.new_questions?`<span class="tag warn">${c.new_questions} new question${c.new_questions==1?"":"s"}</span>`:'<span class="tag">all in bank</span>';
-      const dates=c.appearances.map(a=>a.date).sort();
-      return `<tr><td class="c"><input type="checkbox" data-ck="${esc(c.key)}" ${S.imSel.has(c.key)?"checked":""} ${c.added_as?"disabled":""}></td>
-        <td>${pos[c.key]?`<div class="small muted">${esc(pos[c.key].label)}</div>`:""}<strong>${md(c.title)}</strong>${c.type!=="standard"?` <span class="tag">${esc(c.type)}</span>`:""} ${st}
-          <div class="small muted">${esc(plainTxt(c.blurb)).slice(0,120)}</div>
-          <details><summary class="small">${c.questions.length} question${c.questions.length==1?"":"s"}</summary>${c.questions.map(k=>{const x=qs[k];
-            return `<div class="row small" style="margin:4px 0;align-items:flex-start">${img(x.question_image)}${img(x.answer_image)}<div style="flex:1">${md(x.question)}${x.question_note?` <i class="muted">${md(x.question_note)}</i>`:""}<br><strong>${md(x.answer||"(no answer found)")}</strong>${x.answer_note?` <i class="muted">${md(x.answer_note)}</i>`:""}
-              ${x.media?' <span class="tag">♪/▶ clip</span>':x.media_names&&x.media_names.length&&!r.media.clips.imported?' <span class="tag">clip not imported</span>':""}${x.in_bank?` <span class="tag">${esc(x.in_bank)}</span>`:""}</div></div>`}).join("")}</details></td>
-        <td class="small hide-sm">used ${c.appearances.length}× <div class="muted">${esc(dates[0])}${dates.length>1?` – ${esc(dates[dates.length-1])}`:""}</div></td></tr>`}).join("")||'<tr><td class="empty">Nothing matches.</td></tr>'}</tbody></table>
-    <div class="row" style="margin-top:12px"><button class="primary" id="imAdd"></button>
-      <label class="row small" style="gap:6px" title="For decks whose file or folder name includes a venue name"><input type="checkbox" id="imHistory"> also record play history (venue + date from file names)</label></div>`;
-  const upd=()=>{const n=S.imSel.size,m=(S.imDeckSets||new Set()).size;
-    $("#imAdd").textContent=n||m?`Add ${n?`${n} categor${n==1?"y":"ies"}`:""}${n&&m?" and ":""}${m?`${m} deck set${m==1?"":"s"} (with all their categories)`:""} to the bank`:"Add to the bank";$("#imAdd").disabled=!n&&!m};
-  $$("#imCats [data-ck]").forEach(cb=>cb.onchange=()=>{cb.checked?S.imSel.add(cb.dataset.ck):S.imSel.delete(cb.dataset.ck);upd()});upd();
-  $("#imFilter").oninput=()=>{clearTimeout(S.imT);S.imT=setTimeout(()=>{renderImportCats();const f=$("#imFilter");f.focus();f.setSelectionRange(f.value.length,f.value.length)},250)};
-  $("#imOnlyNew").onchange=renderImportCats;
-  $("#imAll").onclick=()=>{r.categories.filter(c=>!c.added_as&&c.new_questions>0).forEach(c=>S.imSel.add(c.key));renderImportCats()};
-  $("#imNone").onclick=()=>{S.imSel.clear();renderImportCats()};
-  $("#imAdd").onclick=async()=>{const n=S.imSel.size,m=S.imDeckSets.size;if(!n&&!m)return;
-    if(!confirm(`Add to the question bank:${n?`\n• ${n} categor${n==1?"y":"ies"} and their new questions`:""}${m?`\n• ${m} deck set${m==1?"":"s"} (each deck's categories, rounds, bonus and tiebreakers; an identical set already in the bank is reused)`:""}`))return;
-    $("#imAdd").disabled=true;$("#imAdd").textContent="Adding…";
-    const res=await post("/api/import/apply",{run:r.name,category_keys:[...S.imSel],deck_sets:[...S.imDeckSets],history:$("#imHistory").checked}).catch(e=>({error:String(e)}));
-    if(res.error){toast("Couldn't add: "+res.error,true);$("#imAdd").disabled=false;return}S.loaded={};
-    toast(`Added ${res.categories_added} categor${res.categories_added==1?"y":"ies"} and ${res.questions_added} new question${res.questions_added==1?"":"s"}`
-      +(res.sets_added&&res.sets_added.length?` · new set${res.sets_added.length==1?"":"s"} ${res.sets_added.join(", ")}`:"")
-      +(res.sets_reused&&res.sets_reused.length?` · already a set: ${res.sets_reused.join(", ")}`:"")
-      +(res.history_rows?` · ${res.history_rows} history rows`:"")+(res.schedule_rows?` · ${res.schedule_rows} night${res.schedule_rows==1?"":"s"} on the schedule`:""));
-    showImport(r.name)}}
+  if(r.error){toast(r.error,true);return}S.imData=r;
+  S.imPick=new Set((r.deck_view||[]).filter(d=>!d.error&&!d.added).map(d=>d.file));renderImportDecks()}
+function renderImportDecks(){const r=S.imData;if(!r)return;const decks=r.deck_view||[];
+  if(r.deck_view_error)$("#imErr").innerHTML=`<div class="note bad">${esc(r.deck_view_error)}</div>`;
+  $("#imDecks").innerHTML=decks.map((d,i)=>{if(d.error)return `<div class="card"><div class="row"><h2 style="margin:0">${esc(d.name)}</h2><span class="tag bad">couldn't read</span></div>
+      <div class="small muted mono">${esc(d.file)}</div><div class="small" style="margin-top:6px;color:var(--bad)">${esc(d.error)}</div></div>`;
+    const rounds=[1,2,3].map(n=>d.categories.filter(c=>c.round===n));
+    const status=d.added?`<span class="tag">added ${esc(d.added)}</span>`:d.same_set?`<span class="tag ok">same as set ${esc(d.same_set)}</span>`:`<span class="tag gold">new set ${esc(d.proposed_set)}</span>`;
+    return `<div class="card"><div class="row" style="margin-bottom:6px;align-items:flex-start">
+      <label class="row" style="gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" data-pick="${i}" ${S.imPick.has(d.file)?"checked":""} style="width:20px;height:20px;margin-top:3px">
+      <div><h2 style="margin:0">${esc(d.name)}</h2><div class="small muted">${d.date?fmtDate(d.date):"no date"}${d.date_source?` (from ${esc(d.date_source)})`:""}${d.venue?` · ${esc(d.venue)}`:""}</div></div></label>
+      <span class="spacer"></span>${status}</div>
+      <div class="small muted mono" style="margin-bottom:10px;word-break:break-all">${esc(d.file)}</div>
+      <div class="grid3">${rounds.map((cs,n)=>`<div class="rnd"><h4>Round ${n+1}</h4>${cs.map(c=>`<div class="cat"><strong>${md(c.title)}</strong>
+          ${c.bonus?'<span class="tag gold">bonus ×2</span>':""} ${c.type&&c.type!=="standard"?`<span class="tag">${esc(c.type)}</span>`:""}
+          <div class="small muted">Questions ${c.first}–${c.last} · ${c.category_id?`in the bank (${esc(c.category_id)})`:`<b style="color:var(--ok)">new</b>${c.new_questions<c.questions.length?` · ${c.questions.length-c.new_questions} already in the bank`:""}`}</div>
+          <details><summary class="small">${c.questions.length} question${c.questions.length==1?"":"s"}</summary>${c.questions.map(q=>`<div class="small" style="margin:4px 0">${md(q.question)} <strong>${md(q.answer||"(no answer found)")}</strong>${q.in_bank?` <span class="muted mono">${esc(q.in_bank)}</span>`:""}</div>`).join("")}</details></div>`).join("")||'<div class="muted small">none found</div>'}</div>`).join("")}</div>
+      <div class="small" style="margin-top:8px">${d.tiebreakers.length?`<b>Tiebreakers:</b> ${d.tiebreakers.map(t=>`${esc(t.question)} <strong>${esc(t.answer||"?")}</strong>`).join(" · ")}`:'<span class="muted">No tiebreakers found.</span>'}</div>
+      ${d.problems.length?`<details style="margin-top:6px"><summary class="small" style="color:var(--warn)">${d.problems.length} thing${d.problems.length==1?"":"s"} to check</summary><div class="small muted" style="margin-top:4px">${d.problems.map(esc).join("<br>")}</div></details>`:""}</div>`}).join("");
+  $$("[data-pick]").forEach(cb=>cb.onchange=()=>{const f=decks[+cb.dataset.pick].file;cb.checked?S.imPick.add(f):S.imPick.delete(f);updAdd()});
+  updAdd()}
+function updAdd(){const decks=(S.imData&&S.imData.deck_view||[]).filter(d=>S.imPick.has(d.file));const n=decks.length;
+  $("#imAddBar").classList.toggle("hidden",!(S.imData&&(S.imData.deck_view||[]).some(d=>!d.error)));
+  const newSets=decks.filter(d=>!d.same_set).length,cats=decks.reduce((a,d)=>a+d.new_categories,0),qs=decks.reduce((a,d)=>a+d.new_questions,0);
+  $("#imAddInfo").textContent=n?`${n} deck${n==1?"":"s"}: ${newSets} new set${newSets==1?"":"s"}, ${cats} new categor${cats==1?"y":"ies"}, ${qs} new question${qs==1?"":"s"}`:"Tick the decks to add.";
+  $("#imAdd").textContent=n?`Add ${n} deck${n==1?"":"s"}`:"Add";$("#imAdd").disabled=!n}
+$("#imAdd").onclick=async()=>{const r=S.imData,files=[...S.imPick];if(!files.length)return;
+  $("#imAdd").disabled=true;$("#imAdd").textContent="Adding…";
+  const res=await post("/api/import/apply",{run:r.name,category_keys:[],deck_sets:files,history:$("#imHistory").checked}).catch(e=>({error:String(e)}));
+  if(res.error){toast("Couldn't add: "+res.error,true);updAdd();return}S.loaded={};
+  toast([res.sets_added&&res.sets_added.length?`New set${res.sets_added.length==1?"":"s"} ${res.sets_added.join(", ")}`:"",
+    res.sets_reused&&res.sets_reused.length?`already a set: ${res.sets_reused.join(", ")}`:"",
+    `${res.categories_added} new categor${res.categories_added==1?"y":"ies"}, ${res.questions_added} new question${res.questions_added==1?"":"s"}`,
+    res.schedule_rows?`${res.schedule_rows} night${res.schedule_rows==1?"":"s"} on the schedule`:""].filter(Boolean).join(" · "));
+  showImport(r.name)};
 
 /* AI settings */
 async function loadAiCard(){const st=await get("/api/ai/status");S.aiStatus=st;
@@ -2328,7 +2390,7 @@ async function run(body){const r=await post("/api/run",body);if(r.error){alert(r
 function setBusy(on,txt){$("#busy").classList.toggle("hidden",!on);if(txt)$("#busy").textContent=txt;$("#vBuild").disabled=on;countSel()}
 async function poll(){const j=await get("/api/job");$("#runtitle").textContent=j.title+(j.done?"":"…");
   $("#log").innerHTML=j.lines.map(l=>`<span class="${cls(l)}">${esc(l)}</span>`).join("\n");$("#log").scrollTop=1e9;
-  if(j.progress&&j.kind==="import"){const [a,b]=j.progress,p=Math.round(100*a/b);$("#imBar").style.width=p+"%";$("#imPct").textContent=`${a} of ${b} decks`;setBusy(true,`Import ${p}%`)}
+  if(j.kind==="import")importLive(j);
   else if(j.progress){const [a,b]=j.progress,p=Math.round(100*a/b);$("#vBar").style.width=p+"%";$("#vPct").textContent=`${a} of ${b} slides`;setBusy(true,`Video ${p}%`)}
   else if(!j.done)setBusy(true,j.kind==="check"?"Checking…":"Building…");
   $("#runfiles").innerHTML=j.files.map(f=>`<span class="tag ok">${esc(f.split("/").pop())}</span> <button class="sm" data-o="${esc(f)}">Open</button>`).join(" ");
@@ -2338,13 +2400,7 @@ async function poll(){const j=await get("/api/job");$("#runtitle").textContent=j
     $("#runtitle").textContent=j.rc!==0?`${j.title}: stopped, see the messages below`:
       j.kind==="video"||j.kind==="import"?`${j.title}: done`:decks?`Done: ${decks} deck${decks>1?"s":""} built${warns?`, ${warns} warning${warns>1?"s":""}`:""}`:
       warns?`Check finished: ${warns} warning${warns>1?"s":""}`:"Check finished: no problems found";
-    if(j.kind==="import"){$("#imPTitle").textContent=j.rc!==0?"Scan failed":j.import_dir?"Scan finished":"Nothing new to scan";
-      if(j.rc!==0){const msg=j.lines.filter(l=>l.trim()).slice(-4);
-        $("#imErr").innerHTML=`<div class="note bad" style="margin-bottom:8px">${msg.length?msg.map(esc).join("<br>"):"The scan stopped without a message."}</div>`}
-      if(j.rc===0){const i=j.lines.findIndex(l=>l.startsWith("Skipped "));   // decks left out because they're already in the bank
-        if(i>=0){const names=j.lines.slice(i+1).filter(l=>/^\s{3}/.test(l)).map(l=>l.trim());
-          $("#imErr").innerHTML=`<div class="note" style="margin-bottom:8px">${esc(j.lines[i])}${names.length?"<br>"+names.map(esc).join("<br>"):""}</div>`}}
-      if(j.rc===0&&j.import_dir){$("#imBar").style.width="100%";S.imRun=j.import_dir;await loadImportTab();showImport(j.import_dir)}}
+    if(j.kind==="import")await importFinished(j);
     if(j.kind==="video"){$("#vTitle").textContent=j.rc===0?"Video ready":"Video failed: see the messages below";
       if(j.rc===0){$("#vBar").style.width="100%";await loadVideoTab();playVideo(S.sets.find(s=>s.set_id===$("#vSet").value))}}
     if(!$('[data-pane="files"]').classList.contains("hidden"))loadFiles()}}

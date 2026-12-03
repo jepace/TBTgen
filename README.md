@@ -161,27 +161,20 @@ Needs ffmpeg. Uses Trebuchet MS / Savoye LET / Brush Script when the computer ha
 Song/movie clips and web photos may be copyrighted: fine for private use, risky to publish.
 
 ## Importing old decks
-`python3 import_decks.py DECK_OR_FOLDER... [--pictures] [--clips] [--again]` or the app's **Import** tab:
-**Choose decks…** (one or several files) or **Choose folder…** (everything inside). Decks already added to the bank are
-skipped, recognised by their contents (edited → scanned again; moved or renamed → still skipped); tick "scan again" to include them.
-Reads Keynote (.key, folder or single-file; Keynote 6+ fully, '09-era best effort) and PowerPoint (.pptx) decks
-directly, with no Keynote needed. "Questions 1 - 5" intros give the categories, "Question N" slides the questions
-(+ picture/clip; subtext styled italic or smaller at the end of the question, like "One Point Each!", and any
-extra text become question_note), answer slides the answers (+ answer_note, answer pictures).
-Repeats across decks are merged, with every appearance (deck, date from the file name, venue) kept.
-- Decks are read where they are (nothing is copied or uploaded); only the slide text and layout are read, so even
-  huge decks use little memory. Decks in iCloud Drive or Google Drive that are "cloud only" get downloaded in
-  full when read (slow for a big archive): first right-click the folder → Download Now / Keep Downloaded (iCloud)
-  or Available offline (Google Drive). iCloud placeholders that can't be read are listed in a warning, not skipped silently.
-- Pictures and clips are optional; unticked, they're only counted (with total MB) so you can judge the space.
-- Output in `imports/<date-time>/`: `review.xlsx` (decks, categories, questions, "check these") and media.
-- **Each deck's set is recreated** (ticked per deck, on by default): its categories in the same rounds and slots, the bonus
-  round and the tiebreaker questions become a set named for the Monday of the deck's week. An identical set already in the
-  bank is reused, so a set played at several venues comes in once. With play history ticked, the night goes on the
-  Schedule with its set too.
-- In the Import tab, tick categories and **Add to the bank**: new questions are appended, existing ones reused,
-  media copied into `assets/…/imported/`, play history optionally recorded. Adding the same import twice adds nothing.
-- Text formatting (colours, italics) in old decks is not carried over.
+The **Import** tab turns old decks into sets, so TBTgen can rebuild those games while the old system is still in use.
+1. **Choose decks…** (one or several) or **Choose folder…**, then **Scan**. Each deck shows up as it's read.
+2. Every deck gets a card like a set: date and venue (from the file name), its categories round by round (in the bank
+   already, or new), bonus round, tiebreakers, anything to check, and the set it becomes ("new set 2026-11-16") or
+   matches ("same as set 2026-11-23").
+3. Tick the decks you want and **Add**: each becomes a set with its categories and questions (nothing already in the
+   bank is added twice), and with "record each night as played" (Options) the night goes on the Schedule and its
+   questions count as played at that venue.
+
+Decks already added are skipped next time, recognised by their contents (edited → scanned again; moved or renamed →
+still skipped); Options → "scan decks already added again" overrides. Options also has picture and clip import (clips are
+big). Reads Keynote (.key, folder or single-file) and PowerPoint (.pptx) in place, without Keynote. Command line:
+`python3 import_decks.py DECK_OR_FOLDER... [--pictures] [--clips] [--again]`; output in `imports/<date-time>/`
+(import.json, review.xlsx).
 
 ## Command line
 ```

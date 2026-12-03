@@ -567,7 +567,7 @@ def api_import_runs():
                 continue
             runs.append({"name": d.name, "created": r.get("created", ""), "decks": len(r.get("decks", [])),
                          "categories": len(r.get("categories", [])), "questions": len(r.get("questions", {})),
-                         "folders": r.get("folders", [])})
+                         "folders": r.get("folders", []), "deck_names": [d.get("name", "") for d in r.get("decks", [])][:3]})
     return {"runs": runs}
 
 
@@ -1373,7 +1373,7 @@ th.asc::after{content:" ▲";font-size:.75em}th.desc::after{content:" ▼";font-
   <div class="hint muted small" style="margin-bottom:12px">Pictures and clips are optional: unticked, they're only counted, so you can see how much space they'd take first.
     Clips (especially movies) are the big ones.</div>
   <div class="row"><button class="primary" id="imScan">Scan decks</button><span class="muted small" id="imRunsHint"></span></div></div>
-<div class="card hidden" id="imProgress"><div class="row" style="margin-bottom:8px"><strong id="imPTitle">Reading decks…</strong><span class="spacer"></span>
+<div class="card hidden" id="imProgress"><div id="imErr"></div><div class="row" style="margin-bottom:8px"><strong id="imPTitle">Reading decks…</strong><span class="spacer"></span>
   <span class="muted small" id="imPct"></span></div><div class="bar"><i id="imBar"></i></div></div>
 <div class="card hidden" id="imSummary"></div>
 <div class="card hidden" id="imCats"></div>
@@ -1512,7 +1512,7 @@ function renderNights(){const shown=sortRows("nights",S.nights.filter(n=>S.dayOn
   $("#rows").innerHTML=shown.length?shown.map(n=>{const ok=n.status==="ok";
     const tag=n.status==="no_venue"?`<span class="tag bad">venue not on Venues tab</span>`:
       `<select class="setpick" data-date="${n.date}" data-venue="${esc(n.venue_id)}" title="Pick the set for this night (saved to the spreadsheet)">
-        <option value="">— no set yet —</option>${(S.setIds||[]).map(id=>`<option${id===n.set_id?" selected":""}>${esc(id)}</option>`).join("")}
+        <option value="">— no set yet —</option>${(S.setIds||[]).map(id=>`<option value="${esc(id)}"${id===n.set_id?" selected":""}>${esc(id)}${setWeek(id)?" · "+esc(setWeek(id)):""}</option>`).join("")}
         ${n.status==="bad_set"?`<option selected>${esc(n.set_id)} (not on Sets tab)</option>`:""}</select>`;
     return `<tr class="${ok?"":"dim"}"><td class="c"><input type="checkbox" data-k="${n.date}:${esc(n.venue_id)}" ${ok&&n.sel!==false?"checked":""} ${ok?"":"disabled"}></td>
       <td>${n.day}</td><td class="hide-sm">${fmtDate(n.date)}</td><td>${md(n.venue)}${n.fit&&n.fit.audience.length?`<div>${gchips(n.fit.audience)}</div>`:""}</td><td>${md(n.host)}</td>
@@ -1555,7 +1555,7 @@ function renderSets(){const q=$("#sSearch").value.toLowerCase(),how=$("#sSort").
       <div class="muted small">${esc(c.category_id)} · ${c.last_played?`last played ${fmtDate(c.last_played)} at ${esc(c.played_at.join(", "))}`:"never played"}</div></div>`).join("")||'<div class="muted small">empty</div>'}</div>`).join("");
     const nights=s.nights.length?s.nights.map(n=>`${fmtDate(n.date)} ${md(n.venue)}`).join(" · "):"not assigned to any night";
     const tbInfo=s.tiebreaker_id?`Tiebreakers: <span class="mono">${esc(s.tiebreaker_id)}</span> ${s.tiebreakers.map(t=>esc(plainTxt(t.question)).slice(0,40)).join(" · ")}`:'<span style="color:var(--warn)">No tiebreaker group</span>';
-    return `<div class="card"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">${esc(s.set_id)}</h2>
+    return `<div class="card"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">${esc(s.set_id)}</h2>${setWeek(s.set_id)?`<span class="muted small">${esc(setWeek(s.set_id))}</span>`:""}
       ${s.errors.length?'<span class="tag bad">problems</span>':s.warnings.length?'<span class="tag warn">warnings</span>':'<span class="tag ok">ready</span>'}
       ${s.video?`<span class="tag">video ${fmtLen(s.video.length_seconds)}</span>`:""}<span class="spacer"></span>
       <button class="sm" data-editset="${esc(s.set_id)}">Edit set</button><button class="sm" data-aiset="${esc(s.set_id)}">Check with AI</button><button class="sm" data-tagset="${esc(s.set_id)}">Tag with AI</button>
@@ -1821,10 +1821,14 @@ async function editCategory(c){c=c||{questions:[],type:"standard"};const isNew=!
       if(blurb)d.querySelector('[data-f=blurb]').value=blurb;if(!val(d,'[data-f=title]')&&added.topic)d.querySelector('[data-f=title]').value=added.topic}});draw()}
 
 /* sets */
-function nextSetId(){const ids=(S.sets||[]).map(s=>s.set_id);const now=new Date(Date.now()+7*864e5);
-  const d=new Date(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()));const day=d.getUTCDay()||7;d.setUTCDate(d.getUTCDate()+4-day);
-  const y=d.getUTCFullYear(),w=Math.ceil(((d-Date.UTC(y,0,1))/864e5+1)/7);
-  for(const L of "ABCDEFGH"){const id=`${y}-W${String(w).padStart(2,"0")}-${L}`;if(!ids.includes(id))return id}return ""}
+// set IDs are the Monday of the week the set is for (next week by default); a second set that week gets -B, -C…
+function mondayOf(d){const m=new Date(d.getFullYear(),d.getMonth(),d.getDate());m.setDate(m.getDate()-((m.getDay()+6)%7));
+  return `${m.getFullYear()}-${String(m.getMonth()+1).padStart(2,"0")}-${String(m.getDate()).padStart(2,"0")}`}
+function nextSetId(){const ids=(S.sets||[]).map(s=>s.set_id);const base=mondayOf(new Date(Date.now()+7*864e5));
+  for(const L of ["","-B","-C","-D","-E","-F","-G","-H"]){if(!ids.includes(base+L))return base+L}return ""}
+// "Week of Mon Dec 7" for a date-style set ID (blank for anything else)
+function setWeek(id){const m=/^(\d{4})-(\d{2})-(\d{2})(-[A-Z])?$/.exec(String(id||""));if(!m)return "";
+  const d=new Date(+m[1],+m[2]-1,+m[3]);return "week of "+d.toLocaleDateString([], {weekday:"short",month:"short",day:"numeric"})+(m[4]?` (set ${m[4].slice(1)})`:"")}
 $("#newSet").onclick=()=>editSet(null);
 $("#sSort").value=store.get("sSort","id-desc");$("#sSearch").oninput=()=>{PAGE.sets=0;renderSets()};$("#sSort").onchange=()=>{PAGE.sets=0;renderSets()};
 async function editSet(set){const isNew=!set;const cr=await get("/api/categories");const cats=cr.categories,look=cr.lookback_days;S.cats=cr;
@@ -1835,7 +1839,7 @@ async function editSet(set){const isNew=!set;const cr=await get("/api/categories
     return `<option value="${esc(c.id)}"${c.id===sel?" selected":""}>${esc(plainTxt(c.label))}${c.questions.length!==5?` (${c.questions.length}q)`:""}${c.type!=="standard"?` · ${c.type}`:""}${ago!==null?` · ${ago}d ago`:""}</option>`}).join("");
   const tbLabel=g=>`${g.id}: ${g.items.map(t=>plainTxt(t.question).replace(/^what year (did|was|were)\s*/i,"")).join(" · ").slice(0,90)}${g.sets.length?` (used in ${g.sets.length} set${g.sets.length>1?"s":""})`:""}`;
   const d=dialog(1,isNew?"New set":`Edit set ${set.set_id}`,`<div class="f" style="margin-bottom:12px"><label>Set ID</label><div>
-      <input type="text" id="setId" value="${esc(isNew?nextSetId():set.set_id)}" ${isNew?"":"readonly"}><div class="hint">${isNew?"Usually year-week-letter, e.g. 2026-W49-A":"Set IDs can't be changed (nights and history refer to them)"}</div></div></div>
+      <input type="text" id="setId" value="${esc(isNew?nextSetId():set.set_id)}" ${isNew?"":"readonly"}><div class="hint">${isNew?"The Monday of the week it's for, e.g. 2026-12-07; add -B for a second set that week":"Set IDs can't be changed here (nights and history refer to them)"}</div></div></div>
     <div class="sgrid">${[0,1,2].map(r=>`<div class="rnd"><h4>Round ${r+1}</h4>${[0,1,2].map(sl=>{const i=r*3+sl;return `<div class="small muted">Questions ${sl*5+1}–${sl*5+5}</div>
       <select data-slot="${i}">${opts(cur[i].id,new Set(cur.filter((x,j)=>j!==i).map(x=>x.id)))}</select><label class="b"><input type="radio" name="bonus" value="${i}" ${cur[i].bonus?"checked":""}> bonus (double points)</label>`}).join("")}</div>`).join("")}</div>
     <div class="warnlist" id="setWarn" style="margin-top:10px"></div><div id="setMix" style="margin-top:10px"></div>
@@ -2186,15 +2190,16 @@ async function aiIdeas(){if(!await aiReady())return;
 /* ---------- import ---------- */
 const MB=b=>b>=1e9?(b/1e9).toFixed(1)+" GB":(b/1e6).toFixed(1)+" MB";
 async function loadImportTab(){$("#imFolder").value=$("#imFolder").value||store.get("imFolder","");const r=await get("/api/import/runs");
-  $("#imRuns").innerHTML=r.runs.length?`<table><tbody>${r.runs.map(x=>`<tr class="click" data-run="${esc(x.name)}"><td><strong>${esc(x.created.replace("T"," "))}</strong>
-    <div class="small muted">${esc((x.folders||[]).join(", "))}</div></td><td class="small">${x.decks} decks · ${x.categories} categories · ${x.questions} questions</td>
+  $("#imRuns").innerHTML=r.runs.length?`<table><tbody>${r.runs.map(x=>`<tr class="click" data-run="${esc(x.name)}"><td><strong>${esc(x.decks===1&&x.deck_names&&x.deck_names[0]?x.deck_names[0]:`${x.decks} decks`)}</strong>
+    <div class="small muted">${esc((x.folders||[]).join(", "))}</div><div class="small muted">scanned ${esc(x.created.replace("T"," "))}</div></td><td class="small">${x.decks} decks · ${x.categories} categories · ${x.questions} questions</td>
     <td style="text-align:right"><button class="sm">Open</button></td></tr>`).join("")}</tbody></table>`:"None yet.";
   $$("#imRuns [data-run]").forEach(tr=>tr.onclick=()=>showImport(tr.dataset.run));
   if(!S.imRun&&r.runs.length)showImport(r.runs[0].name)}
 $("#imPick").onclick=async()=>{const r=await post("/api/pick-folder");if(r.error){toast(r.error,true);return}$("#imFolder").value=r.path;store.set("imFolder",r.path)};
 $("#imScan").onclick=async()=>{const f=$("#imFolder").value.trim();if(!f){toast("Choose or type a folder first",true);return}store.set("imFolder",f);
   const r=await post("/api/import/scan",{folders:[f],pictures:$("#imPics").checked,clips:$("#imClips").checked});if(r.error){toast(r.error,true);return}
-  $("#imProgress").classList.remove("hidden");$("#imBar").style.width="0";$("#imPTitle").textContent="Reading decks…";$("#imPct").textContent="";
+  $("#imProgress").classList.remove("hidden");$("#imBar").style.width="0";$("#imPTitle").textContent="Reading "+(f.split("/").filter(Boolean).pop()||f)+"…";$("#imPct").textContent="";
+  S.imRun=null;S.imData=null;$("#imSummary").classList.add("hidden");$("#imCats").classList.add("hidden");$("#imErr").innerHTML="";
   $("#runcard").classList.remove("hidden");$("#log").innerHTML="";$("#runfiles").innerHTML="";S.polling=setInterval(poll,800);poll();setBusy(true)};
 async function showImport(name){S.imRun=name;const r=await get("/api/import/run?name="+encodeURIComponent(name)).catch(e=>({error:String(e)}));
   if(r.error){toast(r.error,true);return}S.imData=r;const qs=r.questions;
@@ -2203,30 +2208,36 @@ async function showImport(name){S.imRun=name;const r=await get("/api/import/run?
   const err=r.decks.filter(d=>d.error).length;
   const m=r.media;
   $("#imSummary").classList.remove("hidden");
-  $("#imSummary").innerHTML=`<div class="row" style="margin-bottom:8px"><h2 style="margin:0">Scan of ${esc(r.created.replace("T"," "))}</h2><span class="spacer"></span>
+  const what=r.decks.length===1?r.decks[0].name:`${r.decks.length} decks`;
+  $("#imSummary").innerHTML=`<div class="row" style="margin-bottom:4px"><h2 style="margin:0">Scan of ${esc(what)}</h2><span class="muted small">scanned ${esc(r.created.replace("T"," "))}</span><span class="spacer"></span>
       ${r.has_review?`<button class="sm" id="imReview">Open review spreadsheet</button>`:""}</div>
+    <div class="small muted mono" style="margin-bottom:10px;word-break:break-all">${r.decks.length<=3?r.decks.map(d=>esc(d.file)).join("<br>"):esc((r.folders||[]).join(", "))}</div>
     <div class="kv"><div>Decks</div><div>${r.decks.length}${err?` <span class="tag bad">${err} couldn't be read</span>`:""}</div>
       <div>Categories</div><div>${r.categories.length}</div><div>Questions</div><div>${nq} · <strong>${newq} new</strong> · ${nq-newq} already in the bank</div>
       <div>Pictures</div><div>${m.images.count} (${MB(m.images.bytes)}) ${m.images.imported?'<span class="tag ok">imported</span>':'<span class="tag">counted only</span>'}</div>
       <div>Song &amp; movie clips</div><div>${m.clips.count} (${MB(m.clips.bytes)}) ${m.clips.imported?'<span class="tag ok">imported</span>':'<span class="tag">counted only</span>'}</div></div>
     ${probs.length||unk.length?`<details style="margin-top:10px"><summary class="small">Check these: ${probs.length} problem${probs.length==1?"":"s"}${unk.length?`, ${unk.length} slide${unk.length==1?"":"s"} that look like questions but weren't recognised`:""}</summary>
       <div class="small" style="margin-top:6px;max-height:260px;overflow:auto">${[...unk.map(x=>`<div style="color:var(--warn)">? ${esc(x[0])}: ${esc(x[1])}</div>`),...probs.map(x=>`<div class="muted">• ${esc(x[0])}: ${esc(x[1])}</div>`)].join("")}</div></details>`:""}
-    <details style="margin-top:6px"><summary class="small">Decks</summary><table style="margin-top:6px"><tbody>${r.decks.map(d=>`<tr><td class="small">${esc(d.name)}</td>
+    <details style="margin-top:6px"${r.decks.length<=3?" open":""}><summary class="small">Decks</summary><table style="margin-top:6px"><tbody>${r.decks.map(d=>`<tr><td class="small">${esc(d.name)}<div class="muted mono" style="word-break:break-all">${esc(d.file)}</div></td>
       <td class="small">${esc(d.date)} <span class="muted">(${esc(d.date_source)})</span></td><td class="small">${esc(d.venue_guess||"")}</td>
       <td class="small muted">${d.error?`<span style="color:var(--bad)">${esc(d.error)}</span>`:`${d.counts.question||0} questions · ${d.counts.answer||0} answers`}</td></tr>`).join("")}</tbody></table></details>`;
   const rv=$("#imReview");if(rv)rv.onclick=()=>post("/api/import/open-review",{run:name});
   S.imSel=new Set(r.categories.filter(c=>!c.added_as&&c.new_questions>0).map(c=>c.key));renderImportCats()}
 function renderImportCats(){const r=S.imData;if(!r)return;const qs=r.questions,q=($("#imFilter")||{value:""}).value?.toLowerCase()||"",onlyNew=($("#imOnlyNew")||{checked:false}).checked;
-  const cats=r.categories.filter(c=>(!onlyNew||(!c.added_as&&c.new_questions>0))&&`${c.title} ${c.blurb}`.toLowerCase().includes(q));
+  // one deck: show its categories in game order, labelled like the deck (Round 1 · Questions 1-5)
+  const line=r.decks.length===1&&r.decks[0].lineup?r.decks[0].lineup:null,pos={};
+  if(line)line.forEach((l,i)=>{if(!(l.key in pos))pos[l.key]={i,label:`Round ${l.round??"?"} · Questions ${l.first}–${l.last}${l.bonus?" · bonus":""}`}});
+  let cats=r.categories.filter(c=>(!onlyNew||(!c.added_as&&c.new_questions>0))&&`${c.title} ${c.blurb}`.toLowerCase().includes(q));
+  if(line)cats=cats.slice().sort((a,b)=>((pos[a.key]||{i:1e9}).i)-((pos[b.key]||{i:1e9}).i));
   const img=rel=>rel?`<img class="thumb" loading="lazy" style="width:54px;height:40px" src="/api/import/asset?run=${encodeURIComponent(r.name)}&name=${encodeURIComponent(rel)}&t=${T}" alt="">`:"";
   $("#imCats").classList.remove("hidden");
-  $("#imCats").innerHTML=`<div class="row" style="margin-bottom:8px"><h2 style="margin:0">Categories found</h2><span class="spacer"></span>
+  $("#imCats").innerHTML=`<div class="row" style="margin-bottom:8px"><h2 style="margin:0">Categories found${line?" (in game order)":""}</h2><span class="spacer"></span>
       <input type="search" id="imFilter" placeholder="Filter…" value="${esc(q)}" style="min-width:160px"><label class="row small" style="gap:5px"><input type="checkbox" id="imOnlyNew" ${onlyNew?"checked":""}> only new</label>
       <button class="sm" id="imAll">Select all new</button><button class="sm" id="imNone">Select none</button></div>
     <table><tbody>${cats.map(c=>{const st=c.added_as?`<span class="tag ok">added as ${esc(c.added_as)}</span>`:c.new_questions?`<span class="tag warn">${c.new_questions} new question${c.new_questions==1?"":"s"}</span>`:'<span class="tag">all in bank</span>';
       const dates=c.appearances.map(a=>a.date).sort();
       return `<tr><td class="c"><input type="checkbox" data-ck="${esc(c.key)}" ${S.imSel.has(c.key)?"checked":""} ${c.added_as?"disabled":""}></td>
-        <td><strong>${md(c.title)}</strong>${c.type!=="standard"?` <span class="tag">${esc(c.type)}</span>`:""} ${st}
+        <td>${pos[c.key]?`<div class="small muted">${esc(pos[c.key].label)}</div>`:""}<strong>${md(c.title)}</strong>${c.type!=="standard"?` <span class="tag">${esc(c.type)}</span>`:""} ${st}
           <div class="small muted">${esc(plainTxt(c.blurb)).slice(0,120)}</div>
           <details><summary class="small">${c.questions.length} question${c.questions.length==1?"":"s"}</summary>${c.questions.map(k=>{const x=qs[k];
             return `<div class="row small" style="margin:4px 0;align-items:flex-start">${img(x.question_image)}${img(x.answer_image)}<div style="flex:1">${md(x.question)}${x.question_note?` <i class="muted">${md(x.question_note)}</i>`:""}<br><strong>${md(x.answer||"(no answer found)")}</strong>${x.answer_note?` <i class="muted">${md(x.answer_note)}</i>`:""}
@@ -2289,8 +2300,10 @@ async function poll(){const j=await get("/api/job");$("#runtitle").textContent=j
     $("#runtitle").textContent=j.rc!==0?`${j.title}: stopped, see the messages below`:
       j.kind==="video"||j.kind==="import"?`${j.title}: done`:decks?`Done: ${decks} deck${decks>1?"s":""} built${warns?`, ${warns} warning${warns>1?"s":""}`:""}`:
       warns?`Check finished: ${warns} warning${warns>1?"s":""}`:"Check finished: no problems found";
-    if(j.kind==="import"){$("#imPTitle").textContent=j.rc===0?"Scan finished":"Scan failed: see the messages below";
-      if(j.rc===0&&j.import_dir){$("#imBar").style.width="100%";S.imRun=null;await loadImportTab();showImport(j.import_dir)}}
+    if(j.kind==="import"){$("#imPTitle").textContent=j.rc===0?"Scan finished":"Scan failed";
+      if(j.rc!==0){const msg=j.lines.filter(l=>l.trim()).slice(-4);
+        $("#imErr").innerHTML=`<div class="note bad" style="margin-bottom:8px">${msg.length?msg.map(esc).join("<br>"):"The scan stopped without a message."}</div>`}
+      if(j.rc===0&&j.import_dir){$("#imBar").style.width="100%";S.imRun=j.import_dir;await loadImportTab();showImport(j.import_dir)}}
     if(j.kind==="video"){$("#vTitle").textContent=j.rc===0?"Video ready":"Video failed: see the messages below";
       if(j.rc===0){$("#vBar").style.width="100%";await loadVideoTab();playVideo(S.sets.find(s=>s.set_id===$("#vSet").value))}}
     if(!$('[data-pane="files"]').classList.contains("hidden"))loadFiles()}}

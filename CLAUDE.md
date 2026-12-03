@@ -122,4 +122,8 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
 - Security audit 2026-12-02 (scores/scorekeeper/pregame/deletes): scorekeeper data JSON escapes < > & (page can run in the
   app origin via Files, whose URL holds the app token), referrer no-referrer on app + scorekeeper; deck index reads capped
   (MAX_INDEX, snappy declared length). Delete buttons (Sets: refused while scheduled; Files: moved to ~/.Trash, only inside out/).
+- Set IDs = the Monday of the week (2026-12-07; -B/-C for more that week); app nextSetId()/setWeek() ("week of Mon, Dec 7");
+  table_rows turns date-valued set_id cells into yyyy-mm-dd. Live sheet sets renamed 2026-W48-A -> 2026-11-23, W49-A -> 2026-11-30.
+- Import tab: names the scanned deck(s) + paths; one deck -> categories in game order (deck "lineup": round/first/last);
+  a scan clears old results and a failed scan shows why (#imErr). find_decks accepts a .key package path itself.
 - Never commit generated decks (out/), cache (build/) or media (assets/media/).

@@ -240,7 +240,7 @@ sheet("CategoryQuestions", ["category_id", "position", "question_id"], links, [1
             ("(auto) answer", lookup("C", "Questions", "C"))])
 
 # ---------------------------------------------------------------- Sets
-S = "2026-W48-A"
+S = "2026-11-23"   # set IDs: the Monday of the week the set is for (2026-11-23-B for a second one)
 order = [("turkey", ""), ("tg_potluck", ""), ("tg_mishaps", ""), ("nov_bdays", ""), ("nov_pop", ""),
          ("music_tg", "Y"), ("holiday_travel", ""), ("potluck_1", ""), ("movies_tg", "")]
 sheet("Sets", ["set_id", "round", "slot", "category_id", "bonus", "tiebreaker_id"],
@@ -267,8 +267,8 @@ sheet("Schedule", ["date", "venue_id", "set_id", "host", "calendar_event"], [
 # Pretend history, to show the repeat checks:
 #  - Sample Pub played the Turkey category last December          -> category warning
 #  - Sample Taproom heard the DiCaprio question in March, in another category -> question warning
-usage = [(D(2025, 12, 3), "pub", "2025-W49-B", CID["turkey"], QID[("turkey", n)]) for n in range(1, 6)]
-usage.append((D(2026, 3, 10), "taproom", "2026-W11-A", CID["best_actors"], QID[("nov_bdays", 1)]))
+usage = [(D(2025, 12, 3), "pub", "2025-12-01-B", CID["turkey"], QID[("turkey", n)]) for n in range(1, 6)]
+usage.append((D(2026, 3, 10), "taproom", "2026-03-09", CID["best_actors"], QID[("nov_bdays", 1)]))
 sheet("Usage", ["date", "venue_id", "set_id", "category_id", "question_id"], usage, [12, 12, 12, 12, 12],
       date_cols=[1])
 

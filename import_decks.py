@@ -283,7 +283,8 @@ def find_decks(folders):
     found, cloud_only = [], []
     for f in folders:
         p = Path(f).expanduser()
-        if p.is_file() and p.suffix.lower() in (".key", ".pptx"):
+        # a deck itself: a .pptx, a single-file .key, or a .key package (which is a folder)
+        if p.suffix.lower() in (".key", ".pptx") and (p.is_file() or (p.is_dir() and p.suffix.lower() == ".key")):
             found.append(p)
             continue
         if not p.exists():
@@ -341,7 +342,7 @@ def main():
                               "unknown": [], "counts": {}, "slides": 0, "date": "", "date_source": "", "venue_guess": ""})
             continue
         appearance = {"deck": path.name, "date": d["date"], "venue": d["venue_guess"]}
-        cat_keys = []
+        cat_keys, lineup = [], []
         for c in d["categories"]:
             keys = []
             for q in c["questions"]:
@@ -380,8 +381,11 @@ def main():
                                          "bonus": c["bonus"], "questions": keys, "appearances": []}
             crec["appearances"].append(appearance)
             cat_keys.append(ck)
+            lineup.append({"key": ck, "round": c.get("round"), "first": c.get("first"), "last": c.get("last"),
+                           "bonus": bool(c.get("bonus"))})
         d.pop("categories")
         d["category_keys"] = cat_keys
+        d["lineup"] = lineup   # the deck's categories in game order, with round and question numbers
         deck_rows.append(d)
 
     for c in categories.values():  # already in the bank? (same title and all the same questions)

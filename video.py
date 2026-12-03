@@ -1,7 +1,7 @@
 """
 At-home video: turns one set into an MP4 (no PowerPoint needed).
 
-  python3 build.py --video 2026-W48-A [--video-seconds 30] [--video-answer-seconds 6]
+  python3 build.py --video 2026-11-23 [--video-seconds 30] [--video-answer-seconds 6]
                    [--video-height 720|1080] [--video-no-media]
 
 Slides are drawn with Pillow in the same style as the decks (black background, Trebuchet / Savoye /

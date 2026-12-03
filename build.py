@@ -16,7 +16,7 @@ Otherwise trivia_bank.xlsx is used; --bank FILE.xlsx forces a file.
   python3 build.py --day wed               # every Wednesday on the schedule
   python3 build.py --from 2026-11-23 --to 2026-12-06
   python3 build.py --venue wine_press,pops
-  python3 build.py --video 2026-W48-A      # at-home video of a set -> out/video/
+  python3 build.py --video 2026-11-23      # at-home video of a set -> out/video/
   python3 build.py --record                # also log the questions used to the Usage tab
   python3 build.py --check                 # only run the repeat/consistency checks
   python3 build.py --ids                   # only fill in IDs for new questions/categories
@@ -113,6 +113,9 @@ def table_rows(values):
     for r in values[1:]:
         r = list(r) + [""] * (len(hdr) - len(r))          # short rows: missing cells are empty
         rec = {h: ("" if v is None else v) for h, v in zip(hdr, r) if h}
+        # set IDs are dates (the Monday of their week); spreadsheets turn a typed date into a date value
+        if isinstance(rec.get("set_id"), (dt.date, dt.datetime)):
+            rec["set_id"] = str(as_date(rec["set_id"]))
         if all(v in (None, "") for k, v in rec.items() if not k.startswith(AUTO)):
             continue
         out.append(rec)

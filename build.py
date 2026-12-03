@@ -1029,6 +1029,8 @@ def build_deck(bank, row, outdir):
     slide_bullets(deck, venue, "Trivia Format", FORMAT_ITEMS, size=24)
     slide_bullets(deck, venue, "Trivia Rules", rules_items(venue), size=22)
     slide_contact(deck, venue, settings)
+    import pregame  # season rules / weekly winners / standings (only if the venue has a season)
+    pregame.season_slides(deck, bank, row["venue_id"], row["date"])
     slide_upcoming(deck, venue, settings)
 
     for rnd in (1, 2, 3):

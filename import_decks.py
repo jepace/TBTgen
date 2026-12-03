@@ -662,9 +662,14 @@ def apply_import(run_dir, category_keys, bank, writer, history=False, deck_sets=
                 existing_sets[sig] = sid
                 made_sets.append(sid)
             set_of_deck[d["file"]] = sid
-            # with play history: that night on the Schedule, with its set (the venue comes from the file name)
+            # with play history: that night on the Schedule with its set (venue from the file name). A night that
+            # already has a set keeps it: the import never replaces a set someone picked.
             if history and d.get("venue_guess") and d.get("date"):
-                writer.upsert("Schedule", {"date": str(build.as_date(d["date"])), "venue_id": d["venue_guess"]}, {"set_id": sid})
+                day = str(build.as_date(d["date"]))
+                row = next((x for x in bank["Schedule"] if x.get("venue_id") == d["venue_guess"] and x.get("date")
+                            and str(build.as_date(x["date"])) == day), None)
+                if row is None or not str(row.get("set_id") or "").strip():
+                    writer.upsert("Schedule", {"date": day, "venue_id": d["venue_guess"]}, {"set_id": sid})
                 sched_rows += 1
 
     usage = []

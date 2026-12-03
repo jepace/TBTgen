@@ -122,6 +122,63 @@ def loop_show(prs):
             part._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
 
+def season_slides(deck, bank, venue_id, date, logo=None, slide=None, st=None):
+    """Season rules, this season's weekly winners and the standings (before `date`), if the venue has a season.
+    Used by the pregame deck and the game deck."""
+    if logo is None:
+        logo = venue_logo(bank["venues"][venue_id])
+    if slide is None:
+        def slide(fn, *a):
+            fn(*a)
+    if st is None:
+        st = scores.season_standings(bank, venue_id, upto=build.as_date(date) - dt.timedelta(days=1))
+    if st["season"] is not None:
+        dates, n_played = season_dates(bank, venue_id, st, date)
+        weeks, drop = st["weeks_total"], st["drop_lowest"]
+        end = f" and ends {build.ordinal_date(dates[-1])}" if len(dates) == weeks else ""
+
+        def season_rules():
+            s = deck.slide()
+            header(s, "Trivia Night Seasons", logo)
+            text(s, Inches(0.6), Inches(1.3), Inches(12), Inches(5.9),
+                 f"Team Points will accumulate each week throughout the {weeks} week Season.\n\n"
+                 + (f"Each Team’s lowest {'score' if drop == 1 else f'{drop} scores'} will be dropped at the end of the season "
+                    f"(Totals are based on best {weeks - drop} weeks for each team). " if drop else "")
+                 + "The Team with the most Points at the end of the Season wins!\n\n"
+                 "In the event of a tie, the team with the most total points (before dropping lowest scores) wins. "
+                 "If there’s still a tie, team with more wins for the season takes it all.\n\n"
+                 f"Season {st['season']} started {build.ordinal_date(st['start'])}{end}.", size=22, bold=True)
+            return s
+        slide(season_rules)
+
+        def season_winners():
+            s = deck.slide()
+            header(s, f"Season {st['season']}", logo)
+            text(s, Inches(9.0), Inches(0.25), Inches(2.6), Inches(0.7), f"{weeks} Weeks", size=24, bold=True, italic=True)
+            winners = {w["date"]: build.plain(w["winner"]) for w in st["weeks"]}
+            lines = [f"{build.ordinal_date(d)} Winners - {winners[str(d)]}" if str(d) in winners else build.ordinal_date(d)
+                     for d in dates]
+            size = 20 if len(lines) <= 13 else 16
+            text(s, Inches(0.8), Inches(1.25), Inches(11.5), Inches(6), "\n".join(lines), size=size, bold=True, spacing=2)
+            return s
+        slide(season_winners)
+
+        if st["rows"]:
+            def standings():
+                s = deck.slide()
+                best = st["weeks_played"] - drop if st["weeks_played"] > 1 else st["weeks_played"]
+                header(s, f"Season {st['season']} Standings", logo)
+                text(s, Inches(0.35), Inches(0.85), Inches(11), Inches(0.5),
+                     f"as of Week {st['weeks_played']} reflecting {best} best score{'' if best == 1 else 's'}", size=20, italic=True)
+                lines = scores.standings_lines(st)
+                cols = [lines[:13], lines[13:26]] if len(lines) > 13 else [lines]
+                for i, col in enumerate(cols):
+                    text(s, Inches(0.8 + 6.1 * i), Inches(1.5), Inches(6), Inches(5.8), "\n".join(col), size=22, bold=True, spacing=3)
+                return s
+            slide(standings)
+
+
+
 def build_pregame(bank, venue_id, date, outdir):
     venue = bank["venues"][venue_id]
     settings = bank["settings"]
@@ -188,50 +245,7 @@ def build_pregame(bank, venue_id, date, outdir):
         return s
     slide(social)
 
-    if st["season"] is not None:
-        dates, n_played = season_dates(bank, venue_id, st, date)
-        weeks, drop = st["weeks_total"], st["drop_lowest"]
-        end = f" and ends {build.ordinal_date(dates[-1])}" if len(dates) == weeks else ""
-
-        def season_rules():
-            s = deck.slide()
-            header(s, "Trivia Night Seasons", logo)
-            text(s, Inches(0.6), Inches(1.3), Inches(12), Inches(5.9),
-                 f"Team Points will accumulate each week throughout the {weeks} week Season.\n\n"
-                 + (f"Each Team’s lowest {'score' if drop == 1 else f'{drop} scores'} will be dropped at the end of the season "
-                    f"(Totals are based on best {weeks - drop} weeks for each team). " if drop else "")
-                 + "The Team with the most Points at the end of the Season wins!\n\n"
-                 "In the event of a tie, the team with the most total points (before dropping lowest scores) wins. "
-                 "If there’s still a tie, team with more wins for the season takes it all.\n\n"
-                 f"Season {st['season']} started {build.ordinal_date(st['start'])}{end}.", size=22, bold=True)
-            return s
-        slide(season_rules)
-
-        def season_winners():
-            s = deck.slide()
-            header(s, f"Season {st['season']}", logo)
-            text(s, Inches(9.0), Inches(0.25), Inches(2.6), Inches(0.7), f"{weeks} Weeks", size=24, bold=True, italic=True)
-            winners = {w["date"]: build.plain(w["winner"]) for w in st["weeks"]}
-            lines = [f"{build.ordinal_date(d)} Winners - {winners[str(d)]}" if str(d) in winners else build.ordinal_date(d)
-                     for d in dates]
-            size = 20 if len(lines) <= 13 else 16
-            text(s, Inches(0.8), Inches(1.25), Inches(11.5), Inches(6), "\n".join(lines), size=size, bold=True, spacing=2)
-            return s
-        slide(season_winners)
-
-        if st["rows"]:
-            def standings():
-                s = deck.slide()
-                best = st["weeks_played"] - drop if st["weeks_played"] > 1 else st["weeks_played"]
-                header(s, f"Season {st['season']} Standings", logo)
-                text(s, Inches(0.35), Inches(0.85), Inches(11), Inches(0.5),
-                     f"as of Week {st['weeks_played']} reflecting {best} best score{'' if best == 1 else 's'}", size=20, italic=True)
-                lines = scores.standings_lines(st)
-                cols = [lines[:13], lines[13:26]] if len(lines) > 13 else [lines]
-                for i, col in enumerate(cols):
-                    text(s, Inches(0.8 + 6.1 * i), Inches(1.5), Inches(6), Inches(5.8), "\n".join(col), size=22, bold=True, spacing=3)
-                return s
-            slide(standings)
+    season_slides(deck, bank, venue_id, date, logo, slide, st)
 
     slide(build.slide_upcoming, deck, venue, settings)
     if (PREGAME / "note_not_endorsement.jpg").exists():

@@ -1640,7 +1640,8 @@ $("#openout").onclick=()=>post("/api/open",{folder:true});
 
 /* ---------- sets ---------- */
 async function loadSets(){const r=await get("/api/sets").catch(e=>({error:String(e)}));
-  if(r.error){$("#setsList").innerHTML=`<div class="card note bad">${esc(r.error)}</div>`;return}S.sets=r.sets;renderSets()}
+  if(r.error){$("#setsList").innerHTML=`<div class="card note bad">${esc(r.error)}</div>`;return}S.sets=r.sets;
+  if(S.openSet){$("#sSearch").value=S.openSet;PAGE.sets=0;S.openSet=null}renderSets()}
 RENDER.sets=()=>renderSets();
 function renderSets(){const q=$("#sSearch").value.toLowerCase(),how=$("#sSort").value;store.set("sSort",how);
   const nextN=s=>(s.nights.find(n=>n.date>=new Date().toISOString().slice(0,10))||s.nights[s.nights.length-1]||{}).date||"";
@@ -1931,6 +1932,8 @@ function nextSetId(){const ids=(S.sets||[]).map(s=>s.set_id);const base=mondayOf
 function setWeek(id){const m=/^(\d{4})-(\d{2})-(\d{2})(-[A-Z])?$/.exec(String(id||""));if(!m)return "";
   const d=new Date(+m[1],+m[2]-1,+m[3]);return "week of "+d.toLocaleDateString([], {weekday:"short",month:"short",day:"numeric"})+(m[4]?` (set ${m[4].slice(1)})`:"")}
 $("#newSet").onclick=()=>editSet(null);
+// jump to one set on the Sets tab (fresh data, search filled in)
+function openSet(id){S.openSet=id;showTab("sets")}
 $("#sSort").value=store.get("sSort","id-desc");$("#sSearch").oninput=()=>{PAGE.sets=0;renderSets()};$("#sSort").onchange=()=>{PAGE.sets=0;renderSets()};
 async function editSet(set){const isNew=!set;const cr=await get("/api/categories");const cats=cr.categories,look=cr.lookback_days;S.cats=cr;
   const cur=Array.from({length:9},(_,i)=>{const c=set&&set.rounds[Math.floor(i/3)][i%3];return c?{id:c.category_id,bonus:c.bonus}:{id:"",bonus:false}});
@@ -2333,7 +2336,7 @@ function renderImportDecks(){const r=S.imData;if(!r)return;const decks=r.deck_vi
     return `<div class="card"><div class="row" style="margin-bottom:6px;align-items:flex-start">
       <label class="row" style="gap:10px;align-items:flex-start;cursor:pointer"><input type="checkbox" data-pick="${i}" ${S.imPick.has(d.file)?"checked":""} style="width:20px;height:20px;margin-top:3px">
       <div><h2 style="margin:0">${esc(d.name)}</h2><div class="small muted">${d.date?fmtDate(d.date):"no date"}${d.date_source?` (from ${esc(d.date_source)})`:""}${d.venue?` · ${esc(d.venue)}`:""}</div></div></label>
-      <span class="spacer"></span>${status}</div>
+      <span class="spacer"></span>${status}${d.same_set?` <button class="sm" data-openset="${esc(d.same_set)}">Open set ${esc(d.same_set)}</button>`:""}</div>
       <div class="small muted mono" style="margin-bottom:10px;word-break:break-all">${esc(d.file)}</div>
       <div class="grid3">${rounds.map((cs,n)=>`<div class="rnd"><h4>Round ${n+1}</h4>${cs.map(c=>`<div class="cat"><strong>${md(c.title)}</strong>
           ${c.bonus?'<span class="tag gold">bonus ×2</span>':""} ${c.type&&c.type!=="standard"?`<span class="tag">${esc(c.type)}</span>`:""}
@@ -2342,6 +2345,7 @@ function renderImportDecks(){const r=S.imData;if(!r)return;const decks=r.deck_vi
       <div class="small" style="margin-top:8px">${d.tiebreakers.length?`<b>Tiebreakers:</b> ${d.tiebreakers.map(t=>`${esc(t.question)} <strong>${esc(t.answer||"?")}</strong>`).join(" · ")}`:'<span class="muted">No tiebreakers found.</span>'}</div>
       ${d.problems.length?`<details style="margin-top:6px"><summary class="small" style="color:var(--warn)">${d.problems.length} thing${d.problems.length==1?"":"s"} to check</summary><div class="small muted" style="margin-top:4px">${d.problems.map(esc).join("<br>")}</div></details>`:""}</div>`}).join("");
   $$("[data-pick]").forEach(cb=>cb.onchange=()=>{const f=decks[+cb.dataset.pick].file;cb.checked?S.imPick.add(f):S.imPick.delete(f);updAdd()});
+  $$("[data-openset]").forEach(b=>b.onclick=()=>openSet(b.dataset.openset));
   updAdd()}
 function updAdd(){const decks=(S.imData&&S.imData.deck_view||[]).filter(d=>S.imPick.has(d.file));const n=decks.length;
   $("#imAddBar").classList.toggle("hidden",!(S.imData&&(S.imData.deck_view||[]).some(d=>!d.error)));

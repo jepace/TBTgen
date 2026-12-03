@@ -1060,7 +1060,8 @@ class Handler(BaseHTTPRequestHandler):
             import import_decks as imp
             try:
                 res = imp.apply_import(import_dir(body.get("run")), body.get("category_keys") or [],
-                                       get_bank(), bank_write.writer(ROOT), history=bool(body.get("history")))
+                                       get_bank(), bank_write.writer(ROOT), history=bool(body.get("history")),
+                                       deck_sets=[str(x) for x in (body.get("deck_sets") or [])][:500])
             except (bank_write.WriteError, ValueError, FileNotFoundError) as e:
                 return self.send_json({"error": str(e)}, 400)
             except Exception as e:
@@ -2232,6 +2233,7 @@ $("#imScan").onclick=async()=>{const list=imPaths();if(!list.length){toast("Choo
   $("#runcard").classList.remove("hidden");$("#log").innerHTML="";$("#runfiles").innerHTML="";S.polling=setInterval(poll,800);poll();setBusy(true)};
 async function showImport(name){S.imRun=name;const r=await get("/api/import/run?name="+encodeURIComponent(name)).catch(e=>({error:String(e)}));
   if(r.error){toast(r.error,true);return}S.imData=r;const qs=r.questions;
+  S.imDeckSets=new Set(r.decks.filter(d=>!d.error&&d.lineup&&d.lineup.length).map(d=>d.file));   // recreate each deck's set by default
   const nq=Object.keys(qs).length,newq=Object.values(qs).filter(q=>!q.in_bank).length;
   const probs=r.decks.flatMap(d=>d.problems.map(p=>[d.name,p])),unk=r.decks.flatMap(d=>d.unknown.map(u=>[d.name,`slide ${u.slide}: ${u.text}`]));
   const err=r.decks.filter(d=>d.error).length;
@@ -2247,10 +2249,12 @@ async function showImport(name){S.imRun=name;const r=await get("/api/import/run?
       <div>Song &amp; movie clips</div><div>${m.clips.count} (${MB(m.clips.bytes)}) ${m.clips.imported?'<span class="tag ok">imported</span>':'<span class="tag">counted only</span>'}</div></div>
     ${probs.length||unk.length?`<details style="margin-top:10px"><summary class="small">Check these: ${probs.length} problem${probs.length==1?"":"s"}${unk.length?`, ${unk.length} slide${unk.length==1?"":"s"} that look like questions but weren't recognised`:""}</summary>
       <div class="small" style="margin-top:6px;max-height:260px;overflow:auto">${[...unk.map(x=>`<div style="color:var(--warn)">? ${esc(x[0])}: ${esc(x[1])}</div>`),...probs.map(x=>`<div class="muted">• ${esc(x[0])}: ${esc(x[1])}</div>`)].join("")}</div></details>`:""}
-    <details style="margin-top:6px"${r.decks.length<=3?" open":""}><summary class="small">Decks</summary><table style="margin-top:6px"><tbody>${r.decks.map(d=>`<tr><td class="small">${esc(d.name)}<div class="muted mono" style="word-break:break-all">${esc(d.file)}</div></td>
+    <details style="margin-top:6px" open><summary class="small">Decks <span class="muted">(ticked: also recreate the deck's set: same categories, rounds, bonus and tiebreakers)</span></summary><table style="margin-top:6px"><tbody>${r.decks.map(d=>`<tr><td class="c">${d.lineup&&d.lineup.length?`<input type="checkbox" data-dset="${esc(d.file)}" ${S.imDeckSets.has(d.file)?"checked":""} title="Recreate this deck's set">`:""}</td>
+      <td class="small">${esc(d.name)}<div class="muted mono" style="word-break:break-all">${esc(d.file)}</div>${d.lineup?`<div class="muted">${d.lineup.length} categories${d.tiebreakers&&d.tiebreakers.length?` · ${d.tiebreakers.length} tiebreakers`:""}</div>`:""}</td>
       <td class="small">${esc(d.date)} <span class="muted">(${esc(d.date_source)})</span></td><td class="small">${esc(d.venue_guess||"")}</td>
       <td class="small muted">${d.error?`<span style="color:var(--bad)">${esc(d.error)}</span>`:`${d.counts.question||0} questions · ${d.counts.answer||0} answers`}</td></tr>`).join("")}</tbody></table></details>`;
   const rv=$("#imReview");if(rv)rv.onclick=()=>post("/api/import/open-review",{run:name});
+  $$("[data-dset]").forEach(cb=>cb.onchange=()=>{cb.checked?S.imDeckSets.add(cb.dataset.dset):S.imDeckSets.delete(cb.dataset.dset);renderImportCats()});
   S.imSel=new Set(r.categories.filter(c=>!c.added_as&&c.new_questions>0).map(c=>c.key));renderImportCats()}
 function renderImportCats(){const r=S.imData;if(!r)return;const qs=r.questions,q=($("#imFilter")||{value:""}).value?.toLowerCase()||"",onlyNew=($("#imOnlyNew")||{checked:false}).checked;
   // one deck: show its categories in game order, labelled like the deck (Round 1 · Questions 1-5)
@@ -2274,17 +2278,22 @@ function renderImportCats(){const r=S.imData;if(!r)return;const qs=r.questions,q
         <td class="small hide-sm">used ${c.appearances.length}× <div class="muted">${esc(dates[0])}${dates.length>1?` – ${esc(dates[dates.length-1])}`:""}</div></td></tr>`}).join("")||'<tr><td class="empty">Nothing matches.</td></tr>'}</tbody></table>
     <div class="row" style="margin-top:12px"><button class="primary" id="imAdd"></button>
       <label class="row small" style="gap:6px" title="For decks whose file or folder name includes a venue name"><input type="checkbox" id="imHistory"> also record play history (venue + date from file names)</label></div>`;
-  const upd=()=>{const n=S.imSel.size;$("#imAdd").textContent=n?`Add ${n} categor${n==1?"y":"ies"} to the bank`:"Add to the bank";$("#imAdd").disabled=!n};
+  const upd=()=>{const n=S.imSel.size,m=(S.imDeckSets||new Set()).size;
+    $("#imAdd").textContent=n||m?`Add ${n?`${n} categor${n==1?"y":"ies"}`:""}${n&&m?" and ":""}${m?`${m} deck set${m==1?"":"s"} (with all their categories)`:""} to the bank`:"Add to the bank";$("#imAdd").disabled=!n&&!m};
   $$("#imCats [data-ck]").forEach(cb=>cb.onchange=()=>{cb.checked?S.imSel.add(cb.dataset.ck):S.imSel.delete(cb.dataset.ck);upd()});upd();
   $("#imFilter").oninput=()=>{clearTimeout(S.imT);S.imT=setTimeout(()=>{renderImportCats();const f=$("#imFilter");f.focus();f.setSelectionRange(f.value.length,f.value.length)},250)};
   $("#imOnlyNew").onchange=renderImportCats;
   $("#imAll").onclick=()=>{r.categories.filter(c=>!c.added_as&&c.new_questions>0).forEach(c=>S.imSel.add(c.key));renderImportCats()};
   $("#imNone").onclick=()=>{S.imSel.clear();renderImportCats()};
-  $("#imAdd").onclick=async()=>{const n=S.imSel.size;if(!n)return;if(!confirm(`Add ${n} categor${n==1?"y":"ies"} and their new questions to the question bank?`))return;
+  $("#imAdd").onclick=async()=>{const n=S.imSel.size,m=S.imDeckSets.size;if(!n&&!m)return;
+    if(!confirm(`Add to the question bank:${n?`\n• ${n} categor${n==1?"y":"ies"} and their new questions`:""}${m?`\n• ${m} deck set${m==1?"":"s"} (each deck's categories, rounds, bonus and tiebreakers; an identical set already in the bank is reused)`:""}`))return;
     $("#imAdd").disabled=true;$("#imAdd").textContent="Adding…";
-    const res=await post("/api/import/apply",{run:r.name,category_keys:[...S.imSel],history:$("#imHistory").checked}).catch(e=>({error:String(e)}));
+    const res=await post("/api/import/apply",{run:r.name,category_keys:[...S.imSel],deck_sets:[...S.imDeckSets],history:$("#imHistory").checked}).catch(e=>({error:String(e)}));
     if(res.error){toast("Couldn't add: "+res.error,true);$("#imAdd").disabled=false;return}S.loaded={};
-    toast(`Added ${res.categories_added} categor${res.categories_added==1?"y":"ies"} and ${res.questions_added} new question${res.questions_added==1?"":"s"}${res.history_rows?` · ${res.history_rows} history rows`:""}`);
+    toast(`Added ${res.categories_added} categor${res.categories_added==1?"y":"ies"} and ${res.questions_added} new question${res.questions_added==1?"":"s"}`
+      +(res.sets_added&&res.sets_added.length?` · new set${res.sets_added.length==1?"":"s"} ${res.sets_added.join(", ")}`:"")
+      +(res.sets_reused&&res.sets_reused.length?` · already a set: ${res.sets_reused.join(", ")}`:"")
+      +(res.history_rows?` · ${res.history_rows} history rows`:"")+(res.schedule_rows?` · ${res.schedule_rows} night${res.schedule_rows==1?"":"s"} on the schedule`:""));
     showImport(r.name)}}
 
 /* AI settings */

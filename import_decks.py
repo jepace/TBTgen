@@ -193,6 +193,14 @@ def parse_deck(path, venues=()):
                 if not prev["media"] and s.media:
                     prev["media"] = s.media[0]
             continue
+        if any(t.lower() == "tiebreaker" for t in flat):
+            counts["tiebreaker"] += 1
+            tb = parse_tiebreakers(texts)
+            # the answer slide has the answers too: keep the most complete version
+            if tb and (len(tb), sum(1 for _, a in tb if a)) > (len(deck.get("tiebreakers") or []),
+                                                                sum(1 for _, a in deck.get("tiebreakers") or [] if a)):
+                deck["tiebreakers"] = tb
+            continue
         counts["other"] += 1
         joined = " ".join(flat)
         if joined and "?" in joined and not STRUCTURE.search(joined):
@@ -295,6 +303,28 @@ def deck_id(path):
         return "path:" + str(Path(path).expanduser().resolve())
 
 
+def parse_tiebreakers(texts):
+    """[(question, answer)] from a tiebreaker slide: numbered lines ("1.  What year…"), each optionally followed by
+    an "Answer: 1946" line."""
+    out = []
+    for t in texts:
+        lines = [x.strip() for x in t.replace("\t", " ").split("\n")]
+        for i, line in enumerate(lines):
+            m = re.match(r"^(\d{1,2})\.\s+(.{6,})$", line)
+            if not m:
+                continue
+            answer = ""
+            for nxt in lines[i + 1:i + 3]:
+                a = re.match(r"^answer\s*:\s*(.+)$", nxt, re.I)
+                if a:
+                    answer = a.group(1).strip()
+                    break
+                if nxt:
+                    break
+            out.append((m.group(2).strip(), answer))
+    return out
+
+
 def find_decks(folders):
     """Returns (decks, cloud_only): cloud_only are decks iCloud hasn't downloaded to this Mac (older macOS shows
     them as hidden ".Name.key.icloud" placeholder files, which can't be read)."""
@@ -373,7 +403,7 @@ def main():
             deck_rows.append({"file": str(path), "name": path.name, "error": str(e), "problems": [f"couldn't read: {e}"],
                               "unknown": [], "counts": {}, "slides": 0, "date": "", "date_source": "", "venue_guess": ""})
             continue
-        appearance = {"deck": path.name, "date": d["date"], "venue": d["venue_guess"]}
+        appearance = {"deck": path.name, "file": str(path), "date": d["date"], "venue": d["venue_guess"]}
         cat_keys, lineup = [], []
         for c in d["categories"]:
             keys = []
@@ -503,12 +533,16 @@ if __name__ == "__main__":
 
 
 # ------------------------------------------------------------------------------------------- apply
-def apply_import(run_dir, category_keys, bank, writer, history=False):
+def apply_import(run_dir, category_keys, bank, writer, history=False, deck_sets=()):
     """Adds the chosen categories (and their questions, pictures, clips) to the question bank.
-    Questions already in the bank are reused; anything added before from this import isn't added twice."""
+    Questions already in the bank are reused; anything added before from this import isn't added twice.
+    deck_sets: decks (by file path) whose whole game is recreated as a set: all their categories are added, plus a Sets
+    entry with the same rounds, slots, bonus and tiebreakers (an identical set already in the bank is reused)."""
     import build
     run_dir = Path(run_dir)
     r = json.loads((run_dir / "import.json").read_text())
+    set_decks = [d for d in r.get("decks", []) if d.get("file") in set(deck_sets) and d.get("lineup")]
+    category_keys = list(dict.fromkeys(list(category_keys) + [l["key"] for d in set_decks for l in d["lineup"]]))
     applied_path = run_dir / "applied.json"
     applied = json.loads(applied_path.read_text()) if applied_path.exists() else {"questions": {}, "categories": {}}
     existing = {qkey(q["question"], q["answer"]): qid for qid, q in bank["qs"].items()}
@@ -567,6 +601,64 @@ def apply_import(run_dir, category_keys, bank, writer, history=False):
     if links:
         writer.append("CategoryQuestions", links)
 
+    # ---- sets: each chosen deck's game, as it was
+    made_sets, reused_sets, sched_rows = [], [], 0
+    set_of_deck = {}
+    if set_decks:
+        tb_groups = {tuple((norm(t["question"]), norm(t.get("answer", ""))) for t in rows): gid
+                     for gid, rows in bank["tiebreakers"].items()}
+        tb_next = max([int(g[1:]) for g in bank["tiebreakers"] if re.fullmatch(r"T\d+", g)] or [0]) + 1
+        existing_sets = {}
+        for sid, rows in bank["sets"].items():
+            sig = tuple(sorted((int(x["round"] or 0), int(x["slot"] or 0), str(x["category_id"]), build.is_yes(x.get("bonus")))
+                               for x in rows))
+            existing_sets.setdefault(sig, sid)
+        taken = set(bank["sets"])
+        for d in set_decks:
+            slots = []
+            for rnd in sorted({l["round"] for l in d["lineup"] if l.get("round") is not None}):
+                in_round = sorted((l for l in d["lineup"] if l.get("round") == rnd), key=lambda l: l.get("first") or 0)
+                for slot, l in enumerate(in_round, 1):
+                    cid = applied["categories"].get(l["key"])
+                    if cid:
+                        slots.append((int(rnd), slot, cid, bool(l.get("bonus"))))
+            if not slots:
+                continue
+            gid = ""
+            tbs = [(q, a) for q, a in (d.get("tiebreakers") or []) if q]
+            if tbs:
+                key = tuple((norm(q), norm(a)) for q, a in tbs)
+                gid = tb_groups.get(key) or applied.setdefault("tiebreakers", {}).get("|".join(map(str, key)))
+                if not gid:
+                    gid = f"T{tb_next:03d}"
+                    tb_next += 1
+                    writer.replace("Tiebreakers", {"tiebreaker_id": gid},
+                                   [{"order": i + 1, "question": q, "answer": a} for i, (q, a) in enumerate(tbs)])
+                    tb_groups[key] = gid
+                    applied.setdefault("tiebreakers", {})["|".join(map(str, key))] = gid
+            sig = tuple(sorted(slots))
+            sid = existing_sets.get(sig)
+            if sid:
+                reused_sets.append(sid)
+            else:
+                monday = build.as_date(d.get("date") or dt.date.today())
+                monday -= dt.timedelta(days=monday.weekday())
+                sid = str(monday)
+                for suffix in ["", "-B", "-C", "-D", "-E", "-F", "-G", "-H", "-I", "-J"]:
+                    if str(monday) + suffix not in taken:
+                        sid = str(monday) + suffix
+                        break
+                writer.replace("Sets", {"set_id": sid}, [{"round": rd, "slot": sl, "category_id": cid, "bonus": "Y" if b else "",
+                                                          "tiebreaker_id": gid} for rd, sl, cid, b in slots])
+                taken.add(sid)
+                existing_sets[sig] = sid
+                made_sets.append(sid)
+            set_of_deck[d["file"]] = sid
+            # with play history: that night on the Schedule, with its set (the venue comes from the file name)
+            if history and d.get("venue_guess") and d.get("date"):
+                writer.upsert("Schedule", {"date": str(build.as_date(d["date"])), "venue_id": d["venue_guess"]}, {"set_id": sid})
+                sched_rows += 1
+
     usage = []
     if history:
         have = {(str(build.as_date(u["date"])), u["venue_id"], u["category_id"], u.get("question_id", ""))
@@ -583,7 +675,8 @@ def apply_import(run_dir, category_keys, bank, writer, history=False):
                     key = (a["date"], a["venue"], cid, qid)
                     if qid and key not in have:
                         have.add(key)
-                        usage.append((build.as_date(a["date"]), a["venue"], "imported", cid, qid))
+                        set_id = set_of_deck.get(a.get("file", ""), "imported")
+                        usage.append((build.as_date(a["date"]), a["venue"], set_id, cid, qid))
         if usage:
             cfg = build.load_config()
             if cfg:
@@ -601,4 +694,5 @@ def apply_import(run_dir, category_keys, bank, writer, history=False):
     ADDED.parent.mkdir(parents=True, exist_ok=True)
     ADDED.write_text(json.dumps(done, indent=1))
     return {"questions_added": len(ids), "questions_reused": len(need) - len(ids), "categories_added": len(cat_ids),
-            "categories_reused": len(cats) - len(cat_ids), "history_rows": len(usage)}
+            "categories_reused": len(cats) - len(cat_ids), "history_rows": len(usage),
+            "sets_added": made_sets, "sets_reused": reused_sets, "schedule_rows": sched_rows}

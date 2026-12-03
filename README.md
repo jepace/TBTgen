@@ -175,6 +175,10 @@ Repeats across decks are merged, with every appearance (deck, date from the file
   or Available offline (Google Drive). iCloud placeholders that can't be read are listed in a warning, not skipped silently.
 - Pictures and clips are optional; unticked, they're only counted (with total MB) so you can judge the space.
 - Output in `imports/<date-time>/`: `review.xlsx` (decks, categories, questions, "check these") and media.
+- **Each deck's set is recreated** (ticked per deck, on by default): its categories in the same rounds and slots, the bonus
+  round and the tiebreaker questions become a set named for the Monday of the deck's week. An identical set already in the
+  bank is reused, so a set played at several venues comes in once. With play history ticked, the night goes on the
+  Schedule with its set too.
 - In the Import tab, tick categories and **Add to the bank**: new questions are appended, existing ones reused,
   media copied into `assets/…/imported/`, play history optionally recorded. Adding the same import twice adds nothing.
 - Text formatting (colours, italics) in old decks is not carried over.

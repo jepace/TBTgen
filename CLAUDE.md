@@ -129,4 +129,7 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
   Import picks specific decks (Mac multi-file picker /api/pick-decks) or folders; textarea = one path per line. Decks already
   added are skipped: imports/added_decks.json keyed by keynote_read.fingerprint() (sha256 of index/slide data + media
   names/sizes(/CRCs) - edited -> rescanned, moved/renamed -> still skipped); written by apply_import; --again overrides.
+  apply_import(deck_sets=[deck file paths]) recreates each deck's set (lineup -> round/slot by first question, bonus,
+  tiebreakers parsed from "Tiebreaker" slides: "N.  question" + "Answer: x"), id = Monday of deck date (+-B..); identical set
+  (same round/slot/category/bonus) reused; tiebreaker groups reused by normalised Q/A; history -> Schedule upsert + Usage set_id.
 - Never commit generated decks (out/), cache (build/) or media (assets/media/).

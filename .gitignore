@@ -13,3 +13,5 @@ tbtgen_config.json
 ai_usage.jsonl
 imports/
 assets/winners/
+# pictures pulled out of old decks by the importer (Troy's content; keep in Google Drive like media)
+assets/images/imported/

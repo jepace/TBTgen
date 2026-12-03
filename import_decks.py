@@ -44,7 +44,7 @@ NOTE_SKIP = re.compile(r"^(good luck!?|tonight.?s\s+bonus\s+category|bonus\s+cat
                        r"answers?|exchange your answer sheets.*|trivia by troy)$", re.I | re.S)
 STRUCTURE = re.compile(r"(end of round|intermission|results|standings|trivia (rules|format|night seasons)|tiebreaker|"
                        r"upcoming trivia|tip your host|having fun|how did we do|thanks for playing|season \d+|"
-                       r"round (one|two|three|four)|good luck|hang in there|comes down to this)", re.I)
+                       r"round (one|two|three|four)|good luck|hang in there|comes down to this|book a gig|contact us)", re.I)
 
 
 def norm(s):

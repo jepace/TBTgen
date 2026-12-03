@@ -161,15 +161,7 @@ def build_pregame(bank, venue_id, date, outdir):
 
     slide(build.slide_bullets, deck, venue, "Trivia Format", build.FORMAT_ITEMS, 24)
 
-    def contact():
-        s = deck.slide()
-        header(s, "Trivia By Troy", logo)
-        text(s, 0, Inches(2.0), W, Inches(1.6), "Questions?  Feedback?  Want to book a gig?\nContact us!", size=40, bold=True,
-             align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
-        text(s, 0, Inches(4.2), W, Inches(1.0), settings.get("contact_email") or "triviabytroy@gmail.com", size=44,
-             font=SCRIPT, align=PP_ALIGN.CENTER, color=GOLD)
-        return s
-    slide(contact)
+    slide(build.slide_contact, deck, venue, settings)
 
     def full_image(name):
         def f():

@@ -869,6 +869,17 @@ def slide_script(deck, venue, script, sub="", head="Trivia Night"):
         text(s, 0, Inches(4.6), W, Inches(0.8), sub, size=24, bold=True, italic=True, align=PP_ALIGN.CENTER)
 
 
+def slide_contact(deck, venue, settings):
+    """"Questions? Feedback? Want to book a gig? Contact us!" (in every game and pregame deck, after the rules)."""
+    s = deck.slide()
+    header(s, settings.get("company_name") or "Trivia By Troy", venue_logo(venue))
+    text(s, 0, Inches(2.0), W, Inches(1.6), "Questions?  Feedback?  Want to book a gig?\nContact us!", size=40, bold=True,
+         align=PP_ALIGN.CENTER, anchor=MSO_ANCHOR.MIDDLE)
+    text(s, 0, Inches(4.2), W, Inches(1.0), settings.get("contact_email") or "triviabytroy@gmail.com", size=44,
+         font=SCRIPT, align=PP_ALIGN.CENTER, color=GOLD)
+    return s
+
+
 def slide_upcoming(deck, venue, settings):
     s = deck.slide()
     header(s, "Upcoming Trivia Nights", venue_logo(venue))
@@ -1017,6 +1028,7 @@ def build_deck(bank, row, outdir):
         slide_host(deck, venue, host)
     slide_bullets(deck, venue, "Trivia Format", FORMAT_ITEMS, size=24)
     slide_bullets(deck, venue, "Trivia Rules", rules_items(venue), size=22)
+    slide_contact(deck, venue, settings)
     slide_upcoming(deck, venue, settings)
 
     for rnd in (1, 2, 3):

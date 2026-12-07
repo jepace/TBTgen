@@ -452,11 +452,14 @@ def save_winners_photo(body):
     rows = scores.night_results(bank, venue_id, date)
     if not rows:
         raise ValueError("no results for that night yet")
-    tid = str(body.get("team_id") or "")
-    if tid not in {str(r["team_id"]) for r, _ in rows}:   # stale page / changed winner: use tonight's winner
-        tid = scores.night_winners(rows)[0]
+    # always the night's winner as saved now (the page may be stale); a shared win: the first of the winners
+    tid = scores.night_winners(rows)[0]
     rel = save_upload("winners", f"{date} {venue_id} {body.get('name') or 'winners'}", body.get("data", ""))
-    bank_write.writer(ROOT).upsert("Results", {"date": date, "venue_id": venue_id, "team_id": tid}, {"photo": rel})
+    w = bank_write.writer(ROOT)
+    for r, _ in rows:   # one winners photo per night: take it off any other team (e.g. an earlier winner)
+        if str(r["team_id"]) != tid and r.get("photo"):
+            w.upsert("Results", {"date": date, "venue_id": venue_id, "team_id": str(r["team_id"])}, {"photo": ""})
+    w.upsert("Results", {"date": date, "venue_id": venue_id, "team_id": tid}, {"photo": rel})
     return {"ok": True, "photo": rel}
 
 

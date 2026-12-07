@@ -14,6 +14,8 @@ AUTO_ROWS = 500   # helper formulas are pre-filled this far down
 def sheet(title, cols, rows, widths=None, auto=None, date_cols=()):
     """auto: list of (header, formula_template) helper columns appended on the right; '{r}' = row number."""
     auto = auto or []
+    if title in ("Questions", "Categories", "Sets", "Tiebreakers", "Venues", "Teams") and "deleted" not in cols:
+        cols = cols + ["deleted"]   # Y = deleted for TBTgen (the row stays, so its ID is never reused)
     ws = wb.create_sheet(title)
     ws.append(cols + [h for h, _ in auto])
     for i, c in enumerate(ws[1]):

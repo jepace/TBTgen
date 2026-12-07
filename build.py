@@ -158,7 +158,7 @@ def sheet_call(cfg, action, payload=None):
 
 
 SHEET_URL = None  # the Google Sheet's own address, when the web app reports it
-SCRIPT_VERSION = "2026-12-07 05:41"  # the tbtgen_sheet.gs this TBTgen expects (its SCRIPT_VERSION)
+SCRIPT_VERSION = "2026-12-07 05:56"  # the tbtgen_sheet.gs this TBTgen expects (its SCRIPT_VERSION)
 SHEET_SCRIPT = None    # the version the deployed script reports ("" = older than versioning)
 RESULTS_KEY = None     # the sheet's results-only key (see tbtgen_sheet.gs resultsKey_)
 
@@ -187,8 +187,16 @@ def load_config():
     return None
 
 
+DELETABLE = ("Questions", "Categories", "Sets", "Tiebreakers", "Venues", "Teams")
+
+
 def load_bank(tables):
     bank = {name: table_rows(vals) for name, vals in tables.items()}
+    # "deleted" column: a row marked Y is gone for TBTgen (decks, app, checks) but stays in the sheet, so its ID is
+    # never reused and it can be brought back by clearing the cell
+    for name in DELETABLE:
+        if name in bank:
+            bank[name] = [r for r in bank[name] if not is_yes(r.get("deleted"))]
     bank["settings"] = {r["key"]: r["value"] for r in bank["Settings"]}
     bank["venues"] = {r["venue_id"]: r for r in bank["Venues"]}
     bank["cats"] = {r["category_id"]: r for r in bank["Categories"] if r["category_id"]}

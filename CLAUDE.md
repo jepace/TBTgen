@@ -137,3 +137,7 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
   tiebreakers parsed from "Tiebreaker" slides: "N.  question" + "Answer: x"), id = Monday of deck date (+-B..); identical set
   (same round/slot/category/bonus) reused; tiebreaker groups reused by normalised Q/A; history -> Schedule upsert + Usage set_id.
 - Never commit generated decks (out/), cache (build/) or media (assets/media/).
+- Soft delete: "deleted" column (Y) on Questions/Categories/Sets/Tiebreakers/Venues/Teams (build.DELETABLE); load_bank drops
+  those rows, so the app/decks never see them; IDs never reused; clear the cell to undo. App: Delete… in editors -> /api/delete
+  (refused while in use: question in a category, category in a set, set on the schedule, tiebreaker used by a set). Live sheet has the
+  columns (after the (auto) ones); C0038-C0043 (duplicate imports) are marked deleted.

@@ -327,6 +327,58 @@ def scores_num(v):
     return scores.clean_num(scores.num(v))
 
 
+ID_COL = {"Questions": "question_id", "Categories": "category_id", "Sets": "set_id", "Tiebreakers": "tiebreaker_id",
+          "Venues": "venue_id", "Teams": "team_id"}
+
+
+def delete_problem(bank, tab, rid):
+    """Why a row can't be deleted yet (it's still in use), or None."""
+    if tab == "Questions":
+        cats = sorted({r["category_id"] for r in bank["CategoryQuestions"] if r.get("question_id") == rid
+                       and r.get("category_id") in bank["cats"]})
+        if cats:
+            return f"{rid} is in categor{'y' if len(cats) == 1 else 'ies'} {', '.join(cats)}: take it out of those first"
+    if tab == "Categories":
+        sets = sorted({sid for sid, rows in bank["sets"].items() if any(r.get("category_id") == rid for r in rows)})
+        if sets:
+            return f"{rid} is in set{'' if len(sets) == 1 else 's'} {', '.join(sets)}: change those first"
+    if tab == "Sets":
+        n = sum(1 for r in bank["Schedule"] if str(r.get("set_id") or "").strip() == rid)
+        if n:
+            return f"{rid} is still picked for {n} night(s) on the Nights tab: pick another set for those nights first"
+    if tab == "Tiebreakers":
+        sets = sorted(sid for sid, gid in bank["set_tiebreaker"].items() if gid == rid)
+        if sets:
+            return f"{rid} is used by set{'' if len(sets) == 1 else 's'} {', '.join(sets)}: pick other tiebreakers first"
+    return None
+
+
+def mark_deleted(tab, rid):
+    """Soft delete: set the row's (or rows') deleted column to Y. The row stays in the sheet (clear the cell to undo)."""
+    import bank_write
+    bank = get_bank()
+    col = ID_COL[tab]
+    rows = [r for r in bank.get(tab, []) if str(r.get(col) or "").strip() == rid]
+    if not rows:
+        raise ValueError(f"no {rid!r} on the {tab} tab")
+    if "deleted" not in rows[0]:
+        raise ValueError(f'the {tab} tab has no "deleted" column yet: add one (header deleted) and Reload data')
+    keep = [c for c in bank_write.EDITABLE[tab] if c != col]
+    bank_write.writer(ROOT).replace(tab, {col: rid}, [{**{c: r.get(c, "") for c in keep}, "deleted": "Y"} for r in rows])
+
+
+def api_delete(body):
+    tab, rid = str(body.get("tab") or ""), str(body.get("id") or "").strip()
+    if tab not in ID_COL or not rid:
+        raise ValueError("can't delete that")
+    bank = get_bank()
+    why = delete_problem(bank, tab, rid)
+    if why:
+        raise ValueError(why)
+    mark_deleted(tab, rid)
+    return {"deleted": rid}
+
+
 def save_night(body):
     """A night's results (typed in TBTgen, or a scorekeeper results file): new names become teams of the venue,
     then the venue's results for that date are replaced. Winners' photos already attached are kept."""
@@ -1061,7 +1113,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": f"{sid} is still picked for {len(used)} night(s) on the Nights tab; "
                                                 "pick another set for those nights first"}, 400)
             try:
-                bank_write.writer(ROOT).replace("Sets", {"set_id": sid}, [])
+                mark_deleted("Sets", sid)
             except bank_write.WriteError as e:
                 return self.send_json({"error": str(e)}, 400)
             except Exception as e:
@@ -1175,9 +1227,9 @@ class Handler(BaseHTTPRequestHandler):
             if p.exists():
                 open_path(p)
             return self.send_json({"ok": p.exists()})
-        if path.startswith("/api/scores/"):
+        if path.startswith("/api/scores/") or path == "/api/delete":
             import bank_write
-            fn = {"/api/scores/night": save_night, "/api/scores/team": save_team, "/api/scores/season": save_season,
+            fn = {"/api/delete": api_delete, "/api/scores/night": save_night, "/api/scores/team": save_team, "/api/scores/season": save_season,
                   "/api/scores/photo": save_winners_photo, "/api/scores/social": make_social}.get(path)
             if not fn:
                 return self.send_json({"error": "not found"}, 404)
@@ -1848,6 +1900,11 @@ function dialog(which,title,bodyHtml,buttons){const d=$(which==2?"#dlg2":"#dlg")
     b.onclick=async()=>{b.disabled=true;try{if(fn)await fn(d)}finally{b.disabled=false}};$(p+"Foot").appendChild(b)});
   d.querySelectorAll("[data-close]").forEach(x=>x.onclick=()=>d.close());if(!d.open)d.showModal();return d}
 const val=(root,sel)=>root.querySelector(sel).value.trim();
+// a "Delete…" footer button: marks the row deleted (deleted = Y on the sheet; clear that cell to bring it back)
+function delBtn(tab,id,what){return ["Delete…","",async dd=>{
+  if(!confirm(`Delete ${what||id}?\n\nIt disappears from TBTgen. It stays in the spreadsheet with deleted = Y, so you can bring it back by clearing that cell.`))return;
+  const r=await post("/api/delete",{tab,id});if(r.error){toast(r.error,true);return}
+  toast(`Deleted ${id}`);dd.close();S.loaded={};showTab(store.get("tab","nights"))}]}
 async function assetPicker(root,name,kind,current){const box=root.querySelector(`[data-asset="${name}"]`);
   const list=(await get("/api/assets?kind="+kind)).files||[];const ph={media:"media/clip.mp3",venues:"venues/logo.png"}[kind]||"images/picture.jpg";const dl=`dl_${name}_${Math.random().toString(36).slice(2,7)}`;
   box.innerHTML=`<div class="pickrow"><input type="text" list="${dl}" value="${esc(current)}" placeholder="${ph}">
@@ -1885,7 +1942,7 @@ async function editQuestion(q,after,which){q=q||{};const isNew=!q.id;
     <label>Who'll know it</label><div>${gpick("qg",q.generations)}<div class="hint">Generations likely to know the answer: used to balance sets for each venue's crowd</div></div>
     <label>Retired</label><div><label class="row small" style="gap:6px"><input type="checkbox" data-f="retired" ${q.retired?"checked":""}> don't use this question any more</label></div>
     ${isNew?"":`<label>Used in</label><div class="small" style="padding-top:7px">${(q.categories||[]).map(c=>md(c.title)).join(", ")||"no category yet"}</div>`}</div>`,
-    [["spacer"],["Cancel","",dd=>dd.close()],[isNew?"Add question":"Save","primary",async dd=>{
+    [...(isNew?[]:[delBtn("Questions",q.id,`question ${q.id}`)]),["spacer"],["Cancel","",dd=>dd.close()],[isNew?"Add question":"Save","primary",async dd=>{
       const v={question:val(dd,'[data-f=question]'),answer:val(dd,'[data-f=answer]'),question_note:val(dd,'[data-f=question_note]'),
         answer_note:val(dd,'[data-f=answer_note]'),question_image:getQ(),answer_image:getA(),media:getM(),
         clip_start:val(dd,'[data-f=clip_start]'),clip_end:val(dd,'[data-f=clip_end]'),seconds:val(dd,'[data-f=seconds]'),
@@ -1930,7 +1987,7 @@ async function editCategory(c){c=c||{questions:[],type:"standard"};const isNew=!
       <div class="res hidden" id="qFound"></div><div class="hint">A category needs exactly 5 questions. A question can be in more than one category.</div>
       <div class="row" style="margin-top:10px"><button class="sm" id="aiGenHere">Generate with AI…</button><button class="sm" id="aiCheckHere">Check these with AI</button>
         <button class="sm" id="aiTagHere">Tag with AI</button></div></div></div>`,
-    [["spacer"],["Cancel","",dd=>dd.close()],[isNew?"Create category":"Save","primary",async dd=>{
+    [...(isNew?[]:[delBtn("Categories",c.id,`category ${c.id}`)]),["spacer"],["Cancel","",dd=>dd.close()],[isNew?"Create category":"Save","primary",async dd=>{
       const v={title:val(dd,'[data-f=title]'),blurb:val(dd,'[data-f=blurb]'),type:val(dd,'[data-f=type]'),season_tag:val(dd,'[data-f=season_tag]'),
         notes:val(dd,'[data-f=notes]'),retired:dd.querySelector('[data-f=retired]').checked?"Y":""};
       if(!v.title){toast("Give the category a title",true);return}
@@ -2032,7 +2089,7 @@ function editTiebreakers(g,groups,after){const isNew=!g;
   const grab=dd=>items.map((t,i)=>({question:val(dd,`[data-tbq="${i}"]`),answer:val(dd,`[data-tba="${i}"]`)}));
   const d=dialog(2,isNew?`New tiebreaker group ${id}`:`Edit tiebreaker group ${id}`,`<p class="muted small" style="margin-top:0">Teams answer each with a year; the host adds up how far off each team is, lowest total wins.
     ${g&&g.sets.length?`<br>Used in: ${g.sets.map(esc).join(", ")} (changes apply to all of them)`:""}</p><div id="tbRows"></div><button class="sm" id="tbAdd">Add another</button>`,
-    [["spacer"],["Cancel","",dd=>dd.close()],[isNew?"Create group":"Save group","primary",async dd=>{items=grab(dd);
+    [...(isNew?[]:[delBtn("Tiebreakers",g.id,`tiebreaker group ${g.id}`)]),["spacer"],["Cancel","",dd=>dd.close()],[isNew?"Create group":"Save group","primary",async dd=>{items=grab(dd);
       const rows=items.filter(t=>t.question).map((t,i)=>({order:i+1,question:t.question,answer:t.answer}));
       if(!rows.length){toast("Add at least one question",true);return}
       if(rows.some(r=>!r.answer)&&!confirm("Some questions have no answer. Save anyway?"))return;
@@ -2098,7 +2155,7 @@ function renderTeams(){const rows=pageRows("sct",sortRows("sct",S.sc.teams||[],{
   $$("[data-scteam]").forEach(b=>b.onclick=()=>{const t=S.sc.teams.find(x=>x.team_id===b.dataset.scteam);
     dialog(1,`Team ${t.team_id}`,`<div class="f"><label>Name</label><div><input type="text" id="tmName" value="${esc(t.name)}"><div class="hint">The current name moves to "also known as", so old results and scoresheets still match.</div></div>
       <label>Active</label><div><label class="row small" style="gap:6px"><input type="checkbox" id="tmActive" ${t.active?"checked":""}> offered on this venue's scorekeeper</label></div></div>`,
-      [["spacer"],["Cancel","",d=>d.close()],["Save","primary",async d=>{const r=await post("/api/scores/team",{team_id:t.team_id,name:val(d,"#tmName"),active:d.querySelector("#tmActive").checked});
+      [delBtn("Teams",t.team_id,`team ${plainTxt(t.name)}`),["spacer"],["Cancel","",d=>d.close()],["Save","primary",async d=>{const r=await post("/api/scores/team",{team_id:t.team_id,name:val(d,"#tmName"),active:d.querySelector("#tmActive").checked});
         if(r.error){toast(r.error,true);return}toast("Team saved");d.close();loadScores()}]])})}
 function editNight(n,prefill){const vid=S.sc.venue_id,isNew=!n;const teams=S.sc.teams||[];
   let rows=(n?n.rows:prefill||[]).map(x=>({...x}));if(!rows.length)rows=[{name:"",players:"",round1:"",round2:"",round3:"",tiebreak:""}];
@@ -2183,7 +2240,7 @@ async function editVenue(v){const isNew=!v;v=v||{active:true,night:""};let idTou
       <span class="small">point(s) each</span><select data-f="penalty_per" style="max-width:150px"><option value="game">once per game</option><option value="round"${v.penalty_per==="round"?" selected":""}>every round</option></select></div>
     <label>Audience</label><div>${gpick("va",v.audience)}<div class="hint">Who usually plays here. Nights whose set misses this crowd get flagged on the Nights tab.</div></div>
     <label>Active</label><div><label class="row small" style="gap:6px"><input type="checkbox" data-f="active" ${v.active?"checked":""}> currently hosting trivia</label></div></div>`,
-    [["spacer"],["Cancel","",dd=>dd.close()],[isNew?"Add venue":"Save","primary",async dd=>{
+    [...(isNew?[]:[delBtn("Venues",v.venue_id,`venue ${plainTxt(v.name||v.venue_id)}`)]),["spacer"],["Cancel","",dd=>dd.close()],[isNew?"Add venue":"Save","primary",async dd=>{
       const vals={name:val(dd,'[data-f=name]'),calendar_name:val(dd,'[data-f=calendar_name]'),logo:getLogo(),night:val(dd,'[data-f=night]'),
         region:val(dd,'[data-f=region]'),upcoming_nights:dd.querySelector('[data-f=upcoming_nights]').value.replace(/\s+$/,""),active:dd.querySelector('[data-f=active]').checked?"Y":"N",
         audience:gread(dd,"va").join(", "),team_max:val(dd,'[data-f=team_max]'),size_penalty:val(dd,'[data-f=size_penalty]'),penalty_per:dd.querySelector('[data-f=penalty_per]').value};

@@ -74,7 +74,7 @@ tell them apart. Edits are saved straight to the spreadsheet. Uploaded pictures/
 
 ## The spreadsheet
 Grey "(auto)" columns are formulas: don't type in them. IDs (`Q00001`, `C0001`) are permanent values, never
-formulas, so sorting rows is safe. Don't delete questions or categories; mark them `retired` so history stays.
+formulas, so sorting rows is safe. Don't delete rows. Mark them `retired` (kept, but not offered for new sets) or put Y in the `deleted` column (gone from TBTgen everywhere; the app's Delete… buttons do this). Clear the cell to bring it back. Questions, Categories, Sets, Tiebreakers, Venues and Teams have the `deleted` column.
 New rows get IDs automatically (Google Sheets: as you type; .xlsx: on every build, or `build.py --ids`).
 
 | Tab | Columns |

@@ -1,4 +1,4 @@
-// ===== TBTgen sheet script · VERSION 2026-12-07 05:41 · paste ALL of this file, replacing everything =====
+// ===== TBTgen sheet script · VERSION 2026-12-07 05:56 · paste ALL of this file, replacing everything =====
 /**
  * TBTgen helpers for the Trivia Bank Google Sheet.
  *
@@ -238,7 +238,7 @@ function showKey_(key) {
 }
 
 // Bump when this script changes; TBTgen compares it with the version it expects (build.SCRIPT_VERSION).
-const SCRIPT_VERSION = '2026-12-07 05:41';
+const SCRIPT_VERSION = '2026-12-07 05:56';
 
 // A second, limited key that goes into the hosts' scorekeeper pages: it can only send a night's results
 // (submit_results), never read or change anything else. Made on first use; "Make a new generator key" doesn't
@@ -300,15 +300,15 @@ function tables_() {
  */
 const EDITABLE = {
   Questions: ['question_id', 'question', 'answer', 'question_image', 'answer_image', 'media', 'clip_start', 'clip_end',
-              'seconds', 'retired', 'notes', 'generations', 'difficulty', 'question_note', 'answer_note'],
-  Categories: ['category_id', 'title', 'blurb', 'type', 'season_tag', 'retired', 'notes'],
+              'seconds', 'retired', 'notes', 'generations', 'difficulty', 'question_note', 'answer_note', 'deleted'],
+  Categories: ['category_id', 'title', 'blurb', 'type', 'season_tag', 'retired', 'notes', 'deleted'],
   CategoryQuestions: ['category_id', 'position', 'question_id'],
-  Sets: ['set_id', 'round', 'slot', 'category_id', 'bonus', 'tiebreaker_id'],
-  Tiebreakers: ['tiebreaker_id', 'order', 'question', 'answer'],
+  Sets: ['set_id', 'round', 'slot', 'category_id', 'bonus', 'tiebreaker_id', 'deleted'],
+  Tiebreakers: ['tiebreaker_id', 'order', 'question', 'answer', 'deleted'],
   Schedule: ['date', 'venue_id', 'set_id', 'host', 'calendar_event'],
   Venues: ['venue_id', 'name', 'logo', 'region', 'night', 'upcoming_nights', 'active', 'calendar_name', 'audience',
-           'team_max', 'size_penalty', 'penalty_per'],
-  Teams: ['team_id', 'name', 'venue_id', 'aliases', 'active', 'notes'],
+           'team_max', 'size_penalty', 'penalty_per', 'deleted'],
+  Teams: ['team_id', 'name', 'venue_id', 'aliases', 'active', 'notes', 'deleted'],
   Results: ['date', 'venue_id', 'team_id', 'players', 'round1', 'round2', 'round3', 'tiebreak', 'photo', 'notes'],
   Seasons: ['venue_id', 'season', 'start_date', 'weeks', 'drop_lowest'],
   Settings: ['key', 'value', 'meaning'],

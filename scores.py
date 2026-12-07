@@ -151,7 +151,7 @@ def season_standings(bank, venue_id, season=None, upto=None):
     for tid, weeks in by_team.items():
         all_weeks = [weeks.get(d, 0) for d in dates]      # a missed week counts as 0
         total = sum(all_weeks)
-        dropped = sorted(all_weeks)[:drop] if played > 1 else []
+        dropped = sorted(all_weeks)[:max(0, min(drop, played - 1))]   # never drop every week
         weighted = total - sum(dropped)
         rows.append({"team_id": tid, "team": team_name(bank, tid), "weeks_played": len(weeks), "total": clean_num(total),
                      "low": clean_num(min(all_weeks)) if all_weeks else 0, "weighted": clean_num(weighted),

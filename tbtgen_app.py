@@ -301,9 +301,9 @@ def api_scores(venue_id="", season=""):
                        "winner_id": str(rows[0][0]["team_id"]) if rows else "",
                        "photo": next((str(r.get("photo")) for r, _ in rows if r.get("photo")), ""),
                        "rows": [{"team_id": str(r["team_id"]), "name": scores.team_name(bank, str(r["team_id"])),
-                                 "players": str(r.get("players") or ""), "round1": str(r.get("round1") or ""),
-                                 "round2": str(r.get("round2") or ""), "round3": str(r.get("round3") or ""),
-                                 "tiebreak": str(r.get("tiebreak") or ""), "penalty": scores.clean_num(sc["penalty"]),
+                                 "players": blank_or(r.get("players")), "round1": blank_or(r.get("round1")),
+                                 "round2": blank_or(r.get("round2")), "round3": blank_or(r.get("round3")),
+                                 "tiebreak": blank_or(r.get("tiebreak")), "penalty": scores.clean_num(sc["penalty"]),
                                  "total": scores.clean_num(sc["total"]), "photo": str(r.get("photo") or "")} for r, sc in rows]})
     played_here = {str(r.get("team_id")) for r in bank.get("Results", []) if r.get("venue_id") == venue_id}
     teams = [{"team_id": tid, "name": str(t.get("name") or ""), "aliases": str(t.get("aliases") or ""),
@@ -315,6 +315,16 @@ def api_scores(venue_id="", season=""):
                demographics_all=scores.demographics(bank, venue_id),
                lines=scores.standings_lines(st) if st["rows"] else [])
     return out
+
+
+def blank_or(v):
+    """A cell as text, keeping 0 (a perfect tiebreak) instead of turning it into blank."""
+    return "" if v is None or str(v).strip() == "" else str(scores_num(v))
+
+
+def scores_num(v):
+    import scores
+    return scores.clean_num(scores.num(v))
 
 
 def save_night(body):
@@ -359,11 +369,14 @@ def save_night(body):
             r["team_id"] = seen[r["_name"].lower()]
     photos = {str(r["team_id"]): r.get("photo") for r in bank.get("Results", [])
               if r.get("venue_id") == venue_id and r.get("date") and str(build.as_date(r["date"])) == date and r.get("photo")}
+    notes = {str(r["team_id"]): r.get("notes") for r in bank.get("Results", [])
+             if r.get("venue_id") == venue_id and r.get("date") and str(build.as_date(r["date"])) == date and r.get("notes")}
     out = []
     for r in rows:
         clean = {k: (v if str(v).strip() == "" else scores.clean_num(scores.num(v))) for k, v in r.items()
                  if k in ("players", "round1", "round2", "round3", "tiebreak")}
-        out.append({"team_id": r["team_id"], **clean, **({"photo": photos[r["team_id"]]} if r["team_id"] in photos else {})})
+        out.append({"team_id": r["team_id"], **clean, **({"photo": photos[r["team_id"]]} if r["team_id"] in photos else {}),
+                    **({"notes": notes[r["team_id"]]} if r["team_id"] in notes else {})})
     w.replace("Results", {"venue_id": venue_id, "date": date}, out)
     return {"saved": len(out), "new_teams": len(seen)}
 
@@ -1141,8 +1154,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 400)
             except Exception as e:
                 return self.send_json({"error": f"import failed: {e}"}, 500)
-            with DATA_LOCK:
-                DATA["bank"] = None
+            finally:
+                with DATA_LOCK:
+                    DATA["bank"] = None  # writes may have happened even on failure: re-read before any retry
             return self.send_json({"ok": True, **res})
         if path == "/api/import/open-review":
             try:
@@ -1164,8 +1178,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": str(e)}, 400)
             except Exception as e:
                 return self.send_json({"error": f"couldn't save: {e}"}, 500)
-            with DATA_LOCK:
-                DATA["bank"] = None
+            finally:
+                with DATA_LOCK:
+                    DATA["bank"] = None  # writes may have happened even on failure: re-read before any retry
             return self.send_json({"ok": True, **res})
         if path == "/api/upload":
             try:

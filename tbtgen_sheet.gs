@@ -1,4 +1,4 @@
-// ===== TBTgen sheet script · VERSION 2026-12-02 06:56 · paste ALL of this file, replacing everything =====
+// ===== TBTgen sheet script · VERSION 2026-12-07 05:41 · paste ALL of this file, replacing everything =====
 /**
  * TBTgen helpers for the Trivia Bank Google Sheet.
  *
@@ -238,7 +238,7 @@ function showKey_(key) {
 }
 
 // Bump when this script changes; TBTgen compares it with the version it expects (build.SCRIPT_VERSION).
-const SCRIPT_VERSION = '2026-12-02 06:56';
+const SCRIPT_VERSION = '2026-12-07 05:41';
 
 // A second, limited key that goes into the hosts' scorekeeper pages: it can only send a night's results
 // (submit_results), never read or change anything else. Made on first use; "Make a new generator key" doesn't
@@ -351,13 +351,16 @@ function submitResults_(body) {
   const tinfo = tabInfo_('Teams');
   const trows = tableRows_(tinfo.sh);
   const key = s => String(s || '').trim().replace(/^'/, '').toLowerCase();
-  const numOr = (v, max) => { const n = Number(v); return isFinite(n) && n >= 0 && n <= max ? n : ''; };
+  const numOr = (v, max) => { if (v === '' || v == null) return ''; const n = Number(v); return isFinite(n) && n >= 0 && n <= max ? n : ''; };
+  // teams of this venue, plus visiting teams that have played here before (same rule as scores.find_team)
+  const playedHere = new Set(tableRows_(tabInfo_('Results').sh).filter(r => String(r.venue_id) === venue).map(r => String(r.team_id)));
+  const here = t => String(t.venue_id) === venue || playedHere.has(String(t.team_id));
   const known = {};
   trows.forEach(t => {
-    if (String(t.venue_id) !== venue) return;
+    if (!here(t)) return;
     [t.name].concat(String(t.aliases || '').split(',')).forEach(n => { if (key(n)) known[key(n)] = String(t.team_id); });
   });
-  const ids = new Set(trows.filter(t => String(t.venue_id) === venue).map(t => String(t.team_id)));  // this venue's teams only
+  const ids = new Set(trows.filter(here).map(t => String(t.team_id)));
   const fresh = [];
   list.forEach(t => {
     t.name = String(t.name || '').trim().slice(0, 80);

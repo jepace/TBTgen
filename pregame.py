@@ -166,7 +166,7 @@ def season_slides(deck, bank, venue_id, date, logo=None, slide=None, st=None):
         if st["rows"]:
             def standings():
                 s = deck.slide()
-                best = st["weeks_played"] - drop if st["weeks_played"] > 1 else st["weeks_played"]
+                best = st["weeks_played"] - max(0, min(drop, st["weeks_played"] - 1))
                 header(s, f"Season {st['season']} Standings", logo)
                 text(s, Inches(0.35), Inches(0.85), Inches(11), Inches(0.5),
                      f"as of Week {st['weeks_played']} reflecting {best} best score{'' if best == 1 else 's'}", size=20, italic=True)

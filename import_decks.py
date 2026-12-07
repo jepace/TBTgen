@@ -618,7 +618,7 @@ def apply_import(run_dir, category_keys, bank, writer, history=False, deck_sets=
         tb_next = max([int(g[1:]) for g in bank["tiebreakers"] if re.fullmatch(r"T\d+", g)] or [0]) + 1
         existing_sets = {}
         for sid, rows in bank["sets"].items():
-            sig = tuple(sorted((int(x["round"] or 0), int(x["slot"] or 0), str(x["category_id"]), build.is_yes(x.get("bonus")))
+            sig = tuple(sorted((int(float(x["round"] or 0)), int(float(x["slot"] or 0)), str(x["category_id"]), build.is_yes(x.get("bonus")))
                                for x in rows))
             existing_sets.setdefault(sig, sid)
         taken = set(bank["sets"])
@@ -651,11 +651,13 @@ def apply_import(run_dir, category_keys, bank, writer, history=False, deck_sets=
             else:
                 monday = build.as_date(d.get("date") or dt.date.today())
                 monday -= dt.timedelta(days=monday.weekday())
-                sid = str(monday)
+                sid = None
                 for suffix in ["", "-B", "-C", "-D", "-E", "-F", "-G", "-H", "-I", "-J"]:
                     if str(monday) + suffix not in taken:
                         sid = str(monday) + suffix
                         break
+                if sid is None:
+                    raise ValueError(f"the week of {monday} already has 10 sets: can't add another")
                 writer.replace("Sets", {"set_id": sid}, [{"round": rd, "slot": sl, "category_id": cid, "bonus": "Y" if b else "",
                                                           "tiebreaker_id": gid} for rd, sl, cid, b in slots])
                 taken.add(sid)
@@ -670,7 +672,7 @@ def apply_import(run_dir, category_keys, bank, writer, history=False, deck_sets=
                             and str(build.as_date(x["date"])) == day), None)
                 if row is None or not str(row.get("set_id") or "").strip():
                     writer.upsert("Schedule", {"date": day, "venue_id": d["venue_guess"]}, {"set_id": sid})
-                sched_rows += 1
+                    sched_rows += 1
 
     usage = []
     if history:

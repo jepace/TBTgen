@@ -620,7 +620,8 @@ def apply_import(run_dir, category_keys, bank, writer, history=False, deck_sets=
         for sid, rows in bank["sets"].items():
             sig = tuple(sorted((int(float(x["round"] or 0)), int(float(x["slot"] or 0)), str(x["category_id"]), build.is_yes(x.get("bonus")))
                                for x in rows))
-            existing_sets.setdefault(sig, sid)
+            existing_sets.setdefault(sig, sid)                                             # same game
+            existing_sets.setdefault((sig, bank["set_tiebreaker"].get(sid) or ""), sid)    # same game + tiebreakers
         taken = set(bank["sets"])
         for d in set_decks:
             slots = []
@@ -644,8 +645,9 @@ def apply_import(run_dir, category_keys, bank, writer, history=False, deck_sets=
                                    [{"order": i + 1, "question": q, "answer": a} for i, (q, a) in enumerate(tbs)])
                     tb_groups[key] = gid
                     applied.setdefault("tiebreakers", {})["|".join(map(str, key))] = gid
+            # the same game is the same set only with the same tiebreakers (a deck without any matches either way)
             sig = tuple(sorted(slots))
-            sid = existing_sets.get(sig)
+            sid = existing_sets.get((sig, gid)) if gid else existing_sets.get(sig)
             if sid:
                 reused_sets.append(sid)
             else:
@@ -661,7 +663,8 @@ def apply_import(run_dir, category_keys, bank, writer, history=False, deck_sets=
                 writer.replace("Sets", {"set_id": sid}, [{"round": rd, "slot": sl, "category_id": cid, "bonus": "Y" if b else "",
                                                           "tiebreaker_id": gid} for rd, sl, cid, b in slots])
                 taken.add(sid)
-                existing_sets[sig] = sid
+                existing_sets.setdefault(sig, sid)
+                existing_sets[(sig, gid)] = sid
                 made_sets.append(sid)
             set_of_deck[d["file"]] = sid
             # with play history: that night on the Schedule with its set (venue from the file name). A night that

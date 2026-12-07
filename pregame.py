@@ -58,8 +58,7 @@ def winners_image(bank, venue_id, date, out, size=1080):
     night_date, night = last_night(bank, venue_id, build.as_date(date) + dt.timedelta(days=1))
     if not night:
         return None
-    row = night[0][0]
-    team = build.plain(scores.team_name(bank, str(row["team_id"])))
+    team = build.plain(scores.winners_label(bank, scores.night_winners(night)))
     photo = next((r.get("photo") for r, _ in night if r.get("photo")), None)
     canvas = Image.new("RGB", (size, size), "black")
     if photo and not build.asset_problem(photo):
@@ -122,7 +121,7 @@ def loop_show(prs):
             part._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
 
 
-def season_slides(deck, bank, venue_id, date, logo=None, slide=None, st=None):
+def season_slides(deck, bank, venue_id, date, logo=None, slide=None, st=None, slide_skip_finished=True):
     """Season rules, this season's weekly winners and the standings (before `date`), if the venue has a season.
     Used by the pregame deck and the game deck."""
     if logo is None:
@@ -132,7 +131,7 @@ def season_slides(deck, bank, venue_id, date, logo=None, slide=None, st=None):
             fn(*a)
     if st is None:
         st = scores.season_standings(bank, venue_id, upto=build.as_date(date) - dt.timedelta(days=1))
-    if st["season"] is not None:
+    if st["season"] is not None and not (st.get("finished") and slide_skip_finished):
         dates, n_played = season_dates(bank, venue_id, st, date)
         weeks, drop = st["weeks_total"], st["drop_lowest"]
         end = f" and ends {build.ordinal_date(dates[-1])}" if len(dates) == weeks else ""

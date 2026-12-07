@@ -104,6 +104,20 @@ def night_results(bank, venue_id, date):
     return out
 
 
+def night_winners(night):
+    """Team ids that won a night (from night_results): normally one; teams level on points with the same tiebreak
+    (or none entered) share the win."""
+    if not night:
+        return []
+    top = night[0]
+    key = (top[1]["total"], num(top[0].get("tiebreak"), 1e9))
+    return [str(r["team_id"]) for r, sc in night if (sc["total"], num(r.get("tiebreak"), 1e9)) == key]
+
+
+def winners_label(bank, ids):
+    return " & ".join(team_name(bank, t) for t in ids)
+
+
 def seasons(bank, venue_id):
     return sorted((r for r in bank.get("Seasons", []) if r.get("venue_id") == venue_id and r.get("start_date")),
                   key=lambda r: str(build.as_date(r["start_date"])))
@@ -143,10 +157,11 @@ def season_standings(bank, venue_id, season=None, upto=None):
         for r, sc in night:
             by_team[str(r["team_id"])][d] = sc["total"]
         if night:
-            winners[d] = str(night[0][0]["team_id"])
+            winners[d] = night_winners(night)
     wins = defaultdict(int)
-    for tid in winners.values():
-        wins[tid] += 1
+    for ids in winners.values():
+        for tid in ids:
+            wins[tid] += 1
     rows = []
     for tid, weeks in by_team.items():
         all_weeks = [weeks.get(d, 0) for d in dates]      # a missed week counts as 0
@@ -161,8 +176,9 @@ def season_standings(bank, venue_id, season=None, upto=None):
         r["rank"] = i
     return {"venue_id": venue_id, "season": s.get("season"), "start": str(start), "weeks_total": n_weeks,
             "weeks_played": played, "drop_lowest": drop, "rules": rules,
-            "weeks": [{"date": str(d), "winner_id": winners.get(d, ""), "winner": team_name(bank, winners.get(d, ""))
-                       if winners.get(d) else ""} for d in dates],
+            "finished": played >= n_weeks,
+            "weeks": [{"date": str(d), "winner_id": (winners.get(d) or [""])[0], "winner_ids": winners.get(d, []),
+                       "winner": winners_label(bank, winners.get(d, []))} for d in dates],
             "rows": rows}
 
 

@@ -297,7 +297,7 @@ def api_scores(venue_id="", season=""):
     for d in dates:
         rows = scores.night_results(bank, venue_id, d)
         nights.append({"date": d, "teams": len(rows), "players": scores.clean_num(sum(scores.num(r.get("players")) for r, _ in rows)),
-                       "winner": scores.team_name(bank, str(rows[0][0]["team_id"])) if rows else "",
+                       "winner": scores.winners_label(bank, scores.night_winners(rows)),
                        "winner_id": str(rows[0][0]["team_id"]) if rows else "",
                        "photo": next((str(r.get("photo")) for r, _ in rows if r.get("photo")), ""),
                        "rows": [{"team_id": str(r["team_id"]), "name": scores.team_name(bank, str(r["team_id"])),
@@ -417,8 +417,10 @@ def save_season(body):
     weeks, drop = int(body.get("weeks") or 13), int(body.get("drop_lowest") if body.get("drop_lowest") not in (None, "") else 1)
     if not (1 <= weeks <= 60 and 0 <= drop < weeks):
         raise ValueError("weeks must be 1-60, and fewer weeks dropped than played")
-    w = bank_write.writer(ROOT)
     old = str(body.get("old_season") or season)
+    if season != old and any(str(r.get("season")) == season for r in bank.get("Seasons", []) if r.get("venue_id") == venue_id):
+        raise ValueError(f"this venue already has a season {season}")
+    w = bank_write.writer(ROOT)
     w.replace("Seasons", {"venue_id": venue_id, "season": old}, [{"season": season, "start_date": start, "weeks": weeks,
                                                                    "drop_lowest": drop}])
     return {"ok": True}
@@ -445,10 +447,14 @@ def save_winners_photo(body):
     import scores
     bank = get_bank()
     venue_id, date = str(body.get("venue_id") or ""), str(build.as_date(body.get("date")))
+    if venue_id not in bank["venues"]:
+        raise ValueError("unknown venue")
     rows = scores.night_results(bank, venue_id, date)
     if not rows:
         raise ValueError("no results for that night yet")
-    tid = str(body.get("team_id") or rows[0][0]["team_id"])
+    tid = str(body.get("team_id") or "")
+    if tid not in {str(r["team_id"]) for r, _ in rows}:   # stale page / changed winner: use tonight's winner
+        tid = scores.night_winners(rows)[0]
     rel = save_upload("winners", f"{date} {venue_id} {body.get('name') or 'winners'}", body.get("data", ""))
     bank_write.writer(ROOT).upsert("Results", {"date": date, "venue_id": venue_id, "team_id": tid}, {"photo": rel})
     return {"ok": True, "photo": rel}
@@ -1355,6 +1361,7 @@ video{width:100%;max-height:62vh;background:#000;border-radius:10px}
 .hidden{display:none!important}
 dialog{border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--ink);padding:0;width:min(760px,94vw);max-height:90vh}
 dialog::backdrop{background:rgba(0,0,0,.45)}
+dialog[open]{display:flex;flex-direction:column;overflow:hidden}dialog .db{flex:1 1 auto}dialog:has(.sgrid){width:min(1100px,96vw)}
 dialog .dh{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--card);z-index:1}
 dialog .db{padding:16px 18px;overflow:auto;max-height:calc(90vh - 130px)}dialog .df{display:flex;gap:10px;padding:12px 18px;border-top:1px solid var(--line);position:sticky;bottom:0;background:var(--card)}
 .f{display:grid;grid-template-columns:150px 1fr;gap:10px 14px;align-items:start}.f>label{padding-top:7px;color:var(--muted);font-size:14px}
@@ -1366,7 +1373,7 @@ dialog .db{padding:16px 18px;overflow:auto;max-height:calc(90vh - 130px)}dialog 
 .slot .t{flex:1}.slot button{padding:2px 8px;font-size:13px}
 .res{max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:6px}.res div{padding:6px 10px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}
 .res div:last-child{border-bottom:none}.res .t{flex:1;font-size:14px}
-.sgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.sgrid .rnd select{width:100%;margin-bottom:4px}.sgrid label.b{font-size:12px;color:var(--muted);display:flex;gap:4px;align-items:center;margin-bottom:8px}
+.sgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.sgrid .rnd select{width:100%;margin-bottom:4px;font-size:13px;text-overflow:ellipsis}.sgrid label.b{font-size:12px;color:var(--muted);display:flex;gap:4px;align-items:center;margin-bottom:8px}
 .warnlist div{font-size:13px;margin:2px 0}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;font-size:14px;z-index:99;opacity:0;transition:opacity .25s;pointer-events:none}
 #toast.show{opacity:1}#toast.err{background:var(--bad);color:#fff}
@@ -1797,7 +1804,7 @@ async function loadStatus(){const s=await get("/api/status");const ok=b=>b?'<spa
       `${ok(false)} out of date (${esc(s.script_version||"older version")}; needs ${esc(s.script_expected)}): paste in tbtgen_sheet.gs, then Deploy → Manage deployments → pencil → Version: <b>New version</b> → Deploy`]]:[]),
     ["TBTgen folder",`<span class="mono">${esc(s.root)}</span>`],["Decks & videos",`<span class="mono">${esc(s.out)}</span>`]];
   let html=`<div class="card"><h2>Setup</h2><div class="kv">${rows.map(([k,v])=>`<div>${k}</div><div>${v}</div>`).join("")}</div>
-    <div class="row" style="margin-top:12px"><button id="testConn">${s.config?"Test Google Sheet connection":"Re-read spreadsheet"}</button><span id="testRes" class="small"></span></div></div>`;
+    <div class="row" style="margin-top:12px"><button id="testConn">${s.config?"Test Google Sheet connection":"Reload data"}</button><span id="testRes" class="small"></span></div></div>`;
   if(s.error)html+=`<div class="card note bad">Last load failed: ${esc(s.error)}</div>`;
   const ai=await get("/api/ai/status").catch(()=>null);
   if(ai)html+=`<div class="card"><h2>AI assistant <button class="sm" onclick="showTab('settings')" style="margin-left:8px">Set up</button></h2><div class="kv">
@@ -1809,7 +1816,6 @@ async function loadStatus(){const s=await get("/api/status");const ok=b=>b?'<spa
   if(s.assets_missing&&s.assets_missing.length)html+=`<div class="card note">Files referenced by questions but not in the assets folder:<br><span class="mono">${s.assets_missing.map(esc).join("<br>")}</span></div>`;
   if(s.fonts)html+=`<div class="card"><h2>Video fonts</h2><p class="muted small" style="margin-top:0">Decks use Trebuchet MS, Savoye LET and Brush Script MT by name. Videos draw text themselves with these font files:</p>
     <div class="kv">${Object.entries(s.fonts).map(([k,v])=>`<div>${esc(k)}</div><div class="mono">${esc(v)}</div>`).join("")}</div></div>`;
-  if(s.settings)html+=`<div class="card"><h2>Settings tab <button class="sm" onclick="showTab('settings')" style="margin-left:8px">Edit</button></h2><div class="kv">${Object.entries(s.settings).map(([k,v])=>`<div class="mono">${esc(k)}</div><div>${esc(v)}</div>`).join("")}</div></div>`;
   $("#statusBody").innerHTML=html;
   $("#testConn").onclick=async()=>{$("#testRes").textContent="Reading…";const r=await post("/api/reload");
     const msg=r.error?`<span class="bad-i">✗ ${esc(r.error)}</span>`:`<span class="ok-i">✓ read ${esc(r.source)} at ${esc(r.loaded_at)}</span>`;
@@ -1903,7 +1909,7 @@ function renderCats(){if(!S.cats)return;const q=$("#cSearch").value.toLowerCase(
       <div class="small muted">${esc(plainTxt(c.blurb)).slice(0,110)}${plainTxt(c.blurb).length>110?"…":""}</div><div class="row" style="gap:4px">${(()=>{const n=Object.fromEntries(DIFFS.map(x=>[x,c.questions.filter(q=>q.difficulty===x).length]));
         return DIFFS.filter(x=>n[x]).map(x=>`${dtag(x)}<span class="small muted">${n[x]}</span>`).join(" ")})()}${gchips(GENS.filter(g=>c.gens[g]>=3))}</div></td><td class="hide-sm">${c.type!=="standard"?`<span class="tag">${esc(c.type)}</span>`:'<span class="muted small">standard</span>'}${c.season_tag?`<div class="small muted">${esc(c.season_tag)}</div>`:""}</td>
       <td>${n===5?`<span class="tag ok">5</span>`:`<span class="tag ${n?"warn":"bad"}">${n}</span>`}</td>
-      <td class="hide-sm small">${c.last_played?`${fmtDate(c.last_played)} <span class="muted">(${ago}d ago)</span><div class="muted">${esc(c.played_at.join(", "))}</div>`:'<span class="muted">never</span>'}</td>
+      <td class="hide-sm small">${c.last_played?`${fmtDate(c.last_played)} <span class="muted">(${ago} days ago)</span><div class="muted">${esc(c.played_at.join(", "))}</div>`:'<span class="muted">never</span>'}</td>
       <td class="hide-sm small" style="white-space:nowrap">${c.in_sets.map(esc).join("<br>")||'<span class="muted">—</span>'}</td></tr>`}).join("")
     :`<tr><td colspan="6" class="empty">No categories match.</td></tr>`;
   $$("#cRows tr.click").forEach(tr=>tr.onclick=()=>editCategory(S.cats.categories.find(c=>c.id===tr.dataset.cid)))}
@@ -1970,12 +1976,12 @@ async function editSet(set){const isNew=!set;const cr=await get("/api/categories
   const tr=await get("/api/tiebreakers").catch(()=>({groups:[]}));let groups=tr.groups||[],tbSel=set?set.tiebreaker_id||"":"";
   // a category already used in another slot isn't offered again
   const opts=(sel,taken)=>`<option value="">— pick a category —</option>`+cats.filter(c=>(!c.retired||c.id===sel)&&(c.id===sel||!taken.has(c.id))).map(c=>{const ago=daysAgo(c.last_played);
-    return `<option value="${esc(c.id)}"${c.id===sel?" selected":""}>${esc(plainTxt(c.label))}${c.questions.length!==5?` (${c.questions.length}q)`:""}${c.type!=="standard"?` · ${c.type}`:""}${ago!==null?` · ${ago}d ago`:""}</option>`}).join("");
+    return `<option value="${esc(c.id)}"${c.id===sel?" selected":""}>${esc(plainTxt(c.label))}${c.questions.length!==5?` (${c.questions.length}q)`:""}${c.type!=="standard"?` · ${c.type}`:""}${ago!==null?` · played ${ago} days ago`:""}</option>`}).join("");
   const tbLabel=g=>`${g.id}: ${g.items.map(t=>plainTxt(t.question).replace(/^what year (did|was|were)\s*/i,"")).join(" · ").slice(0,90)}${g.sets.length?` (used in ${g.sets.length} set${g.sets.length>1?"s":""})`:""}`;
   const d=dialog(1,isNew?"New set":`Edit set ${set.set_id}`,`<div class="f" style="margin-bottom:12px"><label>Set ID</label><div>
       <input type="text" id="setId" value="${esc(isNew?nextSetId():set.set_id)}" ${isNew?"":"readonly"}><div class="hint">${isNew?"The Monday of the week it's for, e.g. 2026-12-07; add -B for a second set that week":"Set IDs can't be changed here (nights and history refer to them)"}</div></div></div>
     <div class="sgrid">${[0,1,2].map(r=>`<div class="rnd"><h4>Round ${r+1}</h4>${[0,1,2].map(sl=>{const i=r*3+sl;return `<div class="small muted">Questions ${sl*5+1}–${sl*5+5}</div>
-      <select data-slot="${i}">${opts(cur[i].id,new Set(cur.filter((x,j)=>j!==i).map(x=>x.id)))}</select><label class="b"><input type="radio" name="bonus" value="${i}" ${cur[i].bonus?"checked":""}> bonus (double points)</label>`}).join("")}</div>`).join("")}</div>
+      <select data-slot="${i}">${opts(cur[i].id,new Set(cur.filter((x,j)=>j!==i).map(x=>x.id)))}</select><label class="b"><input type="radio" name="bonus" value="${i}" ${cur[i].bonus?"checked":""}> bonus ×2</label>`}).join("")}</div>`).join("")}</div>
     <div class="warnlist" id="setWarn" style="margin-top:10px"></div><div id="setMix" style="margin-top:10px"></div>
     <h4 style="margin:14px 0 6px">Tiebreakers <span class="muted small" style="font-weight:400">(a group of year questions: closest total wins)</span></h4>
     <div class="pickrow"><select id="tbPick" style="flex:1;min-width:0;width:100%;text-overflow:ellipsis"></select><button class="sm" id="tbEdit">Edit group</button><button class="sm" id="tbNew">New group</button></div>
@@ -2058,7 +2064,7 @@ async function loadScores(){const v=$("#scVenue").value||store.get("scVenue","")
       <div>All time here</div><div>${a.nights||0} nights · ${a.teams_total||0} teams · ${a.teams_per_night||0} teams and ${a.players_per_night||0} players a night</div></div>
       <div class="bars" style="margin-top:10px">${(d.by_night||[]).map(n=>`<div class="row small" style="gap:8px"><span style="width:80px">${fmtDate(n.date)}</span><span style="background:var(--accent,#c2185b);height:10px;border-radius:5px;width:${Math.max(4,n.players*4)}px"></span><span class="muted">${n.teams} teams · ${n.players} players</span></div>`).join("")}</div></div>
     <div class="card"><h2>Teams</h2><p class="muted small" style="margin-top:0">Renaming a team keeps its history (the old name is remembered). Teams belong to a venue: same-named teams at other venues are separate.</p>
-      <table><thead><tr><th data-tbl="sct" data-sort="team_id">ID</th><th data-tbl="sct" data-sort="name">Team</th><th class="hide-sm" data-tbl="sct" data-sort="aliases">Also known as</th><th data-tbl="sct" data-sort="games">Games here</th><th></th></tr></thead>
+      <table><thead><tr><th data-tbl="sct" data-sort="name">Team</th><th class="hide-sm" data-tbl="sct" data-sort="aliases">Also known as</th><th data-tbl="sct" data-sort="games">Games here</th><th></th></tr></thead>
       <tbody id="sctRows"></tbody></table><div id="pg-sct"></div></div>`;
   renderStandings();renderNights2();renderTeams();
   $("#scCopy").onclick=()=>{navigator.clipboard.writeText((r.lines||[]).join("\n")).then(()=>toast("Standings copied"),()=>toast("Couldn't copy",true))}}
@@ -2084,7 +2090,7 @@ function renderNights2(){const dflt={key:"date",dir:-1};
   $$("[data-scsocial]").forEach(b=>b.onclick=async()=>{const r=await post("/api/scores/social",{venue_id:S.sc.venue_id,date:b.dataset.scsocial});
     if(r.error){toast(r.error,true);return}window.open(fileUrl(r.file),"_blank")})}
 function renderTeams(){const rows=pageRows("sct",sortRows("sct",S.sc.teams||[],{team_id:t=>t.team_id,name:t=>t.name,aliases:t=>t.aliases,games:t=>t.games},{key:"name",dir:1}),50);markSort("sct",{key:"name",dir:1});
-  $("#sctRows").innerHTML=rows.length?rows.map(t=>`<tr class="${t.active?"":"dim"}"><td class="mono">${esc(t.team_id)}</td><td><strong>${md(t.name)}</strong>${t.home?"":' <span class="tag">visiting</span>'}${t.active?"":' <span class="tag">inactive</span>'}</td>
+  $("#sctRows").innerHTML=rows.length?rows.map(t=>`<tr class="${t.active?"":"dim"}"><td><strong>${md(t.name)}</strong>${t.home?"":' <span class="tag">visiting</span>'}${t.active?"":' <span class="tag">inactive</span>'}</td>
     <td class="hide-sm small">${esc(t.aliases)}</td><td>${t.games}</td><td style="text-align:right"><button class="sm" data-scteam="${esc(t.team_id)}">Edit</button></td></tr>`).join(""):'<tr><td colspan="5" class="empty">No teams yet.</td></tr>';
   $$("[data-scteam]").forEach(b=>b.onclick=()=>{const t=S.sc.teams.find(x=>x.team_id===b.dataset.scteam);
     dialog(1,`Team ${t.team_id}`,`<div class="f"><label>Name</label><div><input type="text" id="tmName" value="${esc(t.name)}"><div class="hint">The current name moves to "also known as", so old results and scoresheets still match.</div></div>
@@ -2098,11 +2104,12 @@ function editNight(n,prefill){const vid=S.sc.venue_id,isNew=!n;const teams=S.sc.
       <td><button class="sm" data-rm="${i}">✕</button></td></tr>`).join("");
     d.querySelectorAll("#nRows input").forEach(inp=>inp.oninput=()=>{rows[+inp.closest("tr").dataset.i][inp.dataset.k]=inp.value;if(inp.dataset.k==="name")rows[+inp.closest("tr").dataset.i].team_id=""});
     d.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{rows.splice(+b.dataset.rm,1);draw(d)})};
-  const d=dialog(1,isNew?"Enter a night's scores":`Scores for ${fmtDate(n.date)}`,`<div class="f" style="margin-bottom:10px"><label>Date</label><div><input type="date" id="nDate" value="${n?n.date:new Date().toISOString().slice(0,10)}" ${isNew?"":"readonly"} style="max-width:200px"></div></div>
+  const vname=plainTxt(((S.sc.venues||[]).find(v=>v.id===vid)||{}).name||vid);
+  const d=dialog(1,isNew?`Enter a night's scores · ${vname}`:`${vname} · scores for ${fmtDate(n.date)}`,`<div class="f" style="margin-bottom:10px"><label>Date</label><div><input type="date" id="nDate" value="${n?n.date:new Date().toISOString().slice(0,10)}" ${isNew?"":"readonly"} style="max-width:200px"></div></div>
     <datalist id="nTeams">${teams.map(t=>`<option value="${esc(t.name)}">`).join("")}</datalist>
     <table><thead><tr><th>Team</th><th>Players</th><th>Round 1</th><th>Round 2</th><th>Round 3</th><th title="Total years off on the tiebreaker (only for ties)">Tiebreak</th><th></th></tr></thead><tbody id="nRows"></tbody></table>
     <button class="sm" id="nAdd" style="margin-top:6px">Add team</button>
-    <p class="muted small">Names that don't match a team at this venue become new teams. Saving replaces this night's results.</p>`,
+    <p class="muted small">Names that don't match a team at this venue become new teams.</p><p class="note warn small">Saving replaces everything recorded for this venue on this date.</p>`,
     [["spacer"],["Cancel","",dd=>dd.close()],["Save scores","primary",async dd=>{const date=val(dd,"#nDate");if(!date){toast("Pick the date",true);return}
       const list=rows.filter(x=>String(x.name||"").trim());if(!list.length){toast("Add at least one team",true);return}
       const r=await post("/api/scores/night",{venue_id:vid,date,teams:list});if(r.error){toast(r.error,true);return}

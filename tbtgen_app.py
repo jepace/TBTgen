@@ -1307,6 +1307,14 @@ main{max-width:1100px;margin:0 auto;padding:18px 16px 60px}
 header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
 h1{font-size:22px;margin:0;letter-spacing:-.01em}h1 b{color:var(--accent)}h2{font-size:17px;margin:0 0 10px}
 nav{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
+button:disabled{opacity:.45;cursor:not-allowed}
+details.more{position:relative;display:inline-block}
+details.more>summary{list-style:none;cursor:pointer;padding:4px 10px;border:1px solid var(--line);border-radius:6px;font-size:13px}
+details.more>summary::-webkit-details-marker{display:none}
+details.more .menu{position:absolute;right:0;z-index:20;background:var(--card, #fff);border:1px solid var(--line);border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:4px;min-width:150px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+@media(max-width:700px){main,body{overflow-x:hidden}table{display:block;overflow-x:auto}.row{flex-wrap:wrap}}
+nav .navsep{width:1px;background:var(--line);margin:6px 10px}
+@media(max-width:700px){nav{flex-wrap:wrap;overflow-x:visible}nav .navsep{display:none}}
 nav a{padding:9px 14px;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap;font-weight:500}
 nav a.on{color:var(--ink);border-bottom-color:var(--accent)}nav a:hover{color:var(--ink)}
 .pill{font-size:12px;padding:3px 10px;border-radius:99px;background:var(--chip);color:var(--muted);white-space:nowrap}
@@ -1392,15 +1400,16 @@ th.asc::after{content:" ▲";font-size:.75em}th.desc::after{content:" ▼";font-
 <header><img class="brandlogo" src="/logo.png" alt="Trivia By Troy"><h1><b>TBT</b>gen</h1><span class="pill" id="source">…</span><span class="pill busy hidden" id="busy" title="Show progress"></span>
 <span class="spacer"></span><button id="reloadData" title="Read the spreadsheet again">Reload data</button>
 <button id="openSheet" class="hidden">Open spreadsheet</button><button id="quit" title="Stop TBTgen">Quit</button></header>
-<nav id="tabs"><a data-tab="nights">Nights</a><a data-tab="sets">Sets</a><a data-tab="categories">Categories</a><a data-tab="questions">Questions</a><a data-tab="venues">Venues</a><a data-tab="scores">Scores</a>
-<a data-tab="video">Video</a><a data-tab="files">Files</a><a data-tab="import">Import</a><a data-tab="settings">Settings</a><a data-tab="status">Status</a></nav>
+<nav id="tabs"><a data-tab="nights">Nights</a><a data-tab="sets">Sets</a><a data-tab="scores">Scores</a><a data-tab="files">Files</a><a data-tab="video">Video</a>
+<span class="navsep" title="Setting up"></span><a data-tab="categories">Categories</a><a data-tab="questions">Questions</a><a data-tab="venues">Venues</a><a data-tab="import">Import</a>
+<span class="navsep"></span><a data-tab="settings">Settings</a><a data-tab="status">Status</a></nav>
 <div id="notes"></div>
 
 <!-- ============================== NIGHTS -->
 <section data-pane="nights">
 <div class="card">
   <div class="row" style="margin-bottom:12px"><span class="label">Week</span>
-    <div class="seg" id="weekSeg"><button data-week="this">This week</button><button data-week="next" class="on">Next week</button></div>
+    <div class="seg" id="weekSeg"><button data-week="this">This week</button><button data-week="next">Next week</button></div>
     <input type="date" id="pick" title="Any date in the week"></div>
   <div class="row"><span class="label">Days</span><span id="days" class="row" style="gap:6px"></span></div>
 </div>
@@ -1412,7 +1421,7 @@ th.asc::after{content:" ▲";font-size:.75em}th.desc::after{content:" ▼";font-
   <div class="row" style="margin-top:14px">
     <button id="check">Check</button><button id="build" class="primary">Build</button>
     <label class="row" style="gap:6px" title="Writes what was played to the Usage tab, so repeat checks know about it">
-      <input type="checkbox" id="record"> Log as played (Usage)</label>
+      <input type="checkbox" id="record"> Mark these questions as used (so they aren't repeated)</label>
     <label class="row" style="gap:6px" title="Mac only: Keynote opens each deck, fixes the timing and saves a .key next to the .pptx">
       <input type="checkbox" id="keynoteCopies"> Also make Keynote copies</label>
     <label class="row" style="gap:6px" title="The deck that plays while teams arrive: welcome, last week's winners, season standings…">
@@ -1575,7 +1584,7 @@ th.asc::after{content:" ▲";font-size:.75em}th.desc::after{content:" ▼";font-
 <script>
 const T="__TOKEN__",$=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
-const S={week:"next",nights:[],dayOn:new Set(DAYS),polling:null,files:[],fKind:"",vHeight:"720",sets:[],qTimer:null,loaded:{}};
+const S={week:[0,1,2,3,4].includes(new Date().getDay())?"this":"next",autoWeek:true,nights:[],dayOn:new Set(DAYS),polling:null,files:[],fKind:"",vHeight:"720",sets:[],qTimer:null,loaded:{}};
 /* ---------- sorting & paging (any table: <th data-tbl="id" data-sort="key">, a #pg-id div for the pager) ---------- */
 const SORT=(()=>{try{return JSON.parse(localStorage.getItem("tbt_sort"))||{}}catch(e){return {}}})(),PAGE={},RENDER={};
 const plainTxt=s=>String(s??"").replace(/\*+|\[\/?(red|gold)?\]/gi,"");
@@ -1633,7 +1642,7 @@ function renderNights(){const shown=sortRows("nights",S.nights.filter(n=>S.dayOn
     return `<tr class="${ok?"":"dim"}"><td class="c"><input type="checkbox" data-k="${n.date}:${esc(n.venue_id)}" ${ok&&n.sel!==false?"checked":""} ${ok?"":"disabled"}></td>
       <td>${n.day}</td><td class="hide-sm">${fmtDate(n.date)}</td><td>${md(n.venue)}${n.fit&&n.fit.audience.length?`<div>${gchips(n.fit.audience)}</div>`:""}</td><td>${md(n.host)}</td>
       <td>${tag}${n.fit&&n.fit.low&&n.fit.low.length?`<div class="small" style="color:var(--warn);margin-top:3px" title="Under a quarter of this set's tagged questions suit them">⚠ light on ${esc(n.fit.low.join(", "))}</div>`:""}</td></tr>`}).join("")
-    :`<tr><td colspan="6" class="empty">No nights on the schedule for these days.</td></tr>`;
+    :`<tr><td colspan="6" class="empty">No nights on the schedule for these days. Add them in the sheet (TBTgen menu → Pull schedule from calendar), then Reload data.</td></tr>`;
   $$("#rows input").forEach(c=>c.onchange=()=>{const n=S.nights.find(x=>`${x.date}:${x.venue_id}`===c.dataset.k);if(n)n.sel=c.checked;countSel()});
   $$("#rows select.setpick").forEach(sel=>sel.onchange=async()=>{sel.disabled=true;
     const r=await edit({op:"upsert",tab:"Schedule",key:{date:sel.dataset.date,venue_id:sel.dataset.venue},values:{set_id:sel.value}});
@@ -1643,6 +1652,9 @@ function countSel(){const k=selected().length;$("#build").textContent=k?`Build $
 async function loadWeek(){S.loaded.nights=true;$("#range").textContent="Loading schedule…";$("#rows").innerHTML="";
   const r=await get("/api/week?week="+encodeURIComponent(S.week)).catch(e=>({error:String(e)}));
   if(r.error){$("#range").textContent="Couldn't load the schedule";$("#rows").innerHTML=`<tr><td colspan="6" class="empty">${esc(r.error)}</td></tr>`;return}
+  // first load: if the chosen week has no nights, try the other one
+  if(S.autoWeek&&!r.nights.length&&(S.week=="this"||S.week=="next")){S.autoWeek=false;S.week=S.week=="this"?"next":"this";return loadWeek()}
+  S.autoWeek=false;$$("#weekSeg button").forEach(x=>x.classList.toggle("on",x.dataset.week===S.week));
   S.nights=r.nights;S.setIds=r.sets;S.rangeTxt=`${fmtDate(r.start)} – ${fmtDate(r.end)} · ${S.nights.length} night${S.nights.length==1?"":"s"}`;renderNights();refreshSource()}
 $$("#weekSeg button").forEach(b=>b.onclick=()=>{$$("#weekSeg button").forEach(x=>x.classList.remove("on"));b.classList.add("on");$("#pick").value="";S.week=b.dataset.week;loadWeek()});
 $("#pick").onchange=e=>{if(!e.target.value)return;$$("#weekSeg button").forEach(x=>x.classList.remove("on"));S.week=e.target.value;loadWeek()};
@@ -1675,9 +1687,12 @@ function renderSets(){const q=$("#sSearch").value.toLowerCase(),how=$("#sSort").
     return `<div class="card"><div class="row" style="margin-bottom:10px"><h2 style="margin:0">${esc(s.set_id)}</h2>${setWeek(s.set_id)?`<span class="muted small">${esc(setWeek(s.set_id))}</span>`:""}
       ${s.errors.length?'<span class="tag bad">problems</span>':s.warnings.length?'<span class="tag warn">warnings</span>':'<span class="tag ok">ready</span>'}
       ${s.video?`<span class="tag">video ${fmtLen(s.video.length_seconds)}</span>`:""}<span class="spacer"></span>
-      <button class="sm" data-editset="${esc(s.set_id)}">Edit set</button><button class="sm" data-aiset="${esc(s.set_id)}">Check with AI</button><button class="sm" data-tagset="${esc(s.set_id)}">Tag with AI</button>
-      <button class="sm" data-preview="${esc(s.set_id)}" title="A deck of this set with the Trivia By Troy logo and no host, not tied to a night">Preview deck</button>
-      <button class="sm" data-video="${esc(s.set_id)}">${s.video?"Watch / remake video":"Make video"}</button><button class="sm" data-delset="${esc(s.set_id)}" style="color:var(--bad)">Delete</button></div>
+      <button class="sm primary" data-preview="${esc(s.set_id)}" title="A deck of this set with the Trivia By Troy logo and no host, not tied to a night">Preview deck</button>
+      <button class="sm" data-editset="${esc(s.set_id)}">Edit set</button>
+      <button class="sm" data-video="${esc(s.set_id)}">${s.video?"Watch / remake video":"Make video"}</button>
+      <details class="more"><summary class="sm">More ▾</summary><div class="menu">
+        <button class="sm" data-aiset="${esc(s.set_id)}">Check with AI</button><button class="sm" data-tagset="${esc(s.set_id)}">Tag with AI</button>
+        <button class="sm" data-delset="${esc(s.set_id)}" style="color:var(--bad)">Delete set…</button></div></details></div>
       <div class="grid3">${rounds}</div><div class="small muted" style="margin-top:10px">Nights: ${nights}</div><div class="small muted" style="margin-top:4px">${tbInfo}</div>
       <details style="margin-top:8px"><summary class="small">Age &amp; difficulty mix</summary><div style="margin-top:6px">${mixHtml(s.mix)}</div></details>
       ${probs?`<div style="margin-top:8px">${probs}</div>`:""}</div>`}).join(""):`<div class="card empty">${S.sets.length?"No sets match.":"No sets on the Sets tab yet."}</div>`;
@@ -2051,12 +2066,19 @@ function renderStandings(){const st=S.sc.standings||{rows:[]};const dflt={key:"r
   const rows=pageRows("scs",sortRows("scs",st.rows,{rank:x=>x.rank,team:x=>x.team,weighted:x=>x.weighted,total:x=>x.total,weeks_played:x=>x.weeks_played,low:x=>x.low,wins:x=>x.wins,last:x=>x.last},dflt),50);markSort("scs",dflt);
   const medal=i=>["🥇","🥈","🥉"][i-1]||i;
   $("#scsRows").innerHTML=rows.length?rows.map(x=>`<tr><td>${medal(x.rank)}</td><td><strong>${md(x.team)}</strong></td><td><strong>${x.weighted}</strong></td><td>${x.total}</td>
-    <td class="hide-sm">${x.weeks_played}</td><td class="hide-sm">${x.low}</td><td class="hide-sm">${x.wins||""}</td><td class="hide-sm">${x.last}</td></tr>`).join(""):'<tr><td colspan="8" class="empty">No scores this season yet.</td></tr>'}
+    <td class="hide-sm">${x.weeks_played}</td><td class="hide-sm">${x.low}</td><td class="hide-sm">${x.wins||0}</td><td class="hide-sm">${x.last}</td></tr>`).join(""):'<tr><td colspan="8" class="empty">No scores this season yet.</td></tr>'}
 function renderNights2(){const dflt={key:"date",dir:-1};
   const rows=pageRows("scn",sortRows("scn",S.sc.nights||[],{date:n=>n.date,teams:n=>n.teams,players:n=>n.players,winner:n=>n.winner},dflt),20);markSort("scn",dflt);
   $("#scnRows").innerHTML=rows.length?rows.map(n=>`<tr><td>${fmtDate(n.date)}</td><td>${n.teams}</td><td class="hide-sm">${n.players}</td>
     <td>${md(n.winner)} ${n.photo?`<img class="thumb" style="vertical-align:middle;width:36px;height:36px" src="${assetUrl(n.photo)}" alt="">`:""}</td>
     <td style="text-align:right;white-space:nowrap"><button class="sm" data-scedit="${n.date}">Scores</button> <button class="sm" data-scphoto="${n.date}">${n.photo?"Change photo":"Winners photo"}</button> <button class="sm" data-scsocial="${n.date}" title="Square 'Trivia Winners!' picture for social media">Social image</button></td></tr>`).join(""):'<tr><td colspan="5" class="empty">No nights recorded yet.</td></tr>';
+  let nx=$("#scNext");if(!nx){nx=document.createElement("div");nx.id="scNext";$("#scnRows").closest("table").before(nx)}
+  const just=S.scNext&&(S.sc.nights||[]).find(n=>n.date===S.scNext);
+  nx.innerHTML=just?`<div class="note ok row" style="margin:6px 0 10px;flex-wrap:wrap;gap:6px"><span>Saved ${fmtDate(just.date)} · winners <strong>${md(just.winner)}</strong>. Next:</span>
+    <button class="sm" data-scphoto="${just.date}">1. ${just.photo?"Change":"Add"} winners photo</button>
+    <button class="sm" data-scsocial="${just.date}">2. Social image</button>
+    <button class="sm" id="scNextPre">3. Pregame deck for next week</button><span class="spacer"></span><button class="sm" id="scNextX">✕</button></div>`:"";
+  if(just){$("#scNextPre").onclick=()=>$("#scPregame").click();$("#scNextX").onclick=()=>{S.scNext=null;nx.innerHTML=""}}
   $$("[data-scedit]").forEach(b=>b.onclick=()=>editNight(S.sc.nights.find(n=>n.date===b.dataset.scedit)));
   $$("[data-scphoto]").forEach(b=>b.onclick=()=>pickWinnersPhoto(S.sc.nights.find(n=>n.date===b.dataset.scphoto)));
   $$("[data-scsocial]").forEach(b=>b.onclick=async()=>{const r=await post("/api/scores/social",{venue_id:S.sc.venue_id,date:b.dataset.scsocial});
@@ -2084,7 +2106,7 @@ function editNight(n,prefill){const vid=S.sc.venue_id,isNew=!n;const teams=S.sc.
     [["spacer"],["Cancel","",dd=>dd.close()],["Save scores","primary",async dd=>{const date=val(dd,"#nDate");if(!date){toast("Pick the date",true);return}
       const list=rows.filter(x=>String(x.name||"").trim());if(!list.length){toast("Add at least one team",true);return}
       const r=await post("/api/scores/night",{venue_id:vid,date,teams:list});if(r.error){toast(r.error,true);return}
-      toast(`Saved ${r.saved} team${r.saved==1?"":"s"}${r.new_teams?`, ${r.new_teams} new`:""}`);dd.close();loadScores()}]]);
+      toast(`Saved ${r.saved} team${r.saved==1?"":"s"}${r.new_teams?`, ${r.new_teams} new`:""}`);S.scNext=date;dd.close();loadScores()}]]);
   draw(d);d.querySelector("#nAdd").onclick=()=>{rows.push({name:"",players:"",round1:"",round2:"",round3:"",tiebreak:""});draw(d)}}
 function pickWinnersPhoto(n){const inp=document.createElement("input");inp.type="file";inp.accept="image/*";
   inp.onchange=async()=>{const f=inp.files[0];if(!f)return;const data=await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.readAsDataURL(f)});
@@ -2111,7 +2133,7 @@ $("#scFile").onchange=async()=>{const f=$("#scFile").files[0];$("#scFile").value
   if(!S.sc.venues.some(v=>v.id===j.venue_id)){toast(`Unknown venue ${j.venue_id}`,true);return}
   if(!confirm(`Import ${j.teams.length} team${j.teams.length==1?"":"s"} for ${j.venue_id} on ${j.date}? This replaces that night's results.`))return;
   const r=await post("/api/scores/night",{venue_id:j.venue_id,date:j.date,teams:j.teams});if(r.error){toast(r.error,true);return}
-  toast(`Imported ${r.saved} team${r.saved==1?"":"s"}${r.new_teams?`, ${r.new_teams} new`:""}`);$("#scVenue").value=j.venue_id;store.set("scVenue",j.venue_id);loadScores()};
+  toast(`Imported ${r.saved} team${r.saved==1?"":"s"}${r.new_teams?`, ${r.new_teams} new`:""}`);S.scNext=j.date;$("#scVenue").value=j.venue_id;store.set("scVenue",j.venue_id);loadScores()};
 
 /* venues */
 async function loadVenues(){const r=await get("/api/venues").catch(e=>({error:String(e)}));

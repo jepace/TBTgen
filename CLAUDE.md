@@ -141,3 +141,5 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
   those rows, so the app/decks never see them; IDs never reused; clear the cell to undo. App: Delete… in editors -> /api/delete
   (refused while in use: question in a category, category in a set, set on the schedule, tiebreaker used by a set). Live sheet has the
   columns (after the (auto) ones); C0038-C0043 (duplicate imports) are marked deleted.
+- Live sheet has a "Script" tab: tbtgen_sheet.gs one line per row in column A (written as plain strings), so the user can copy
+  column A into Apps Script. After EVERY .gs change (and bump_script_version.py), rewrite that tab too.

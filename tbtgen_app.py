@@ -1016,6 +1016,9 @@ class Handler(BaseHTTPRequestHandler):
         if q.get("t") != TOKEN:
             return self.send_json({"error": "forbidden"}, 403)
         try:
+            if u.path == "/api/sheet-script":   # the .gs text, for the Copy script button
+                return self.send_json({"text": (ROOT / "tbtgen_sheet.gs").read_text(encoding="utf-8"),
+                                       "version": build.SCRIPT_VERSION})
             if u.path == "/api/status":
                 return self.send_json(api_status())
             if MISSING:
@@ -1666,6 +1669,10 @@ document.addEventListener("click",e=>{const th=e.target.closest("th[data-sort]")
     const t=document.getElementById("pg-"+id);const tbl=t&&t.previousElementSibling;if(tbl&&tbl.getBoundingClientRect().top<0)tbl.scrollIntoView({block:"start"})}});
 const store={get(k,d){try{const v=localStorage.getItem("tbt_"+k);return v===null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem("tbt_"+k,JSON.stringify(v))}catch(e){}}};
 const get=p=>fetch(p+(p.includes("?")?"&":"?")+"t="+T).then(r=>r.json());
+// put the Google Sheet's script on the clipboard (to paste into Extensions → Apps Script)
+async function copyScript(){const r=await get("/api/sheet-script").catch(e=>({error:String(e)}));if(r.error){toast(r.error,true);return}
+  try{await navigator.clipboard.writeText(r.text);toast(`Script ${r.version} copied: paste it over everything in Apps Script, save, then deploy a New version`)}
+  catch(e){toast("Couldn't copy: "+e,true)}}
 const post=(p,b)=>fetch(p,{method:"POST",headers:{"Content-Type":"application/json","X-TBTgen-Token":T},body:JSON.stringify(b||{})}).then(r=>r.json());
 // slide-text markup, same rules as build.markup_runs: *italic* **bold** [red]..[/red] [gold]..[/gold]
 function md(s){let t=esc(s).replace(/\\\*/g,"\x07").replace(/\\\[/g,"\x08"),p;
@@ -1855,8 +1862,8 @@ async function loadStatus(){const s=await get("/api/status");const ok=b=>b?'<spa
     ["ffmpeg",s.ffmpeg?`${ok(true)} installed`:`${ok(false)} not installed: needed for music/movie clips and videos`],
     ["Data source",`${esc(s.source||"?")}${s.loaded_at?` <span class="muted">(read at ${esc(s.loaded_at)})</span>`:""}`],
     ["Google Sheet link",s.config?`${ok(true)} tbtgen_config.json found`:`<span class="muted">not set up: using trivia_bank.xlsx (see README: “Connect the generator to the Google Sheet”)</span>`],
-    ...(s.config&&s.script_version!==undefined&&s.source==="Google Sheet"?[["Sheet script",s.script_version>=s.script_expected?`${ok(true)} up to date (${esc(s.script_version)})`:
-      `${ok(false)} out of date (${esc(s.script_version||"older version")}; needs ${esc(s.script_expected)}): paste in tbtgen_sheet.gs, then Deploy → Manage deployments → pencil → Version: <b>New version</b> → Deploy`]]:[]),
+    ...(s.config&&s.script_version!==undefined&&s.source==="Google Sheet"?[["Sheet script",s.script_version>=s.script_expected?`${ok(true)} up to date (${esc(s.script_version)}) <button class="sm" onclick="copyScript()">Copy script</button>`:
+      `${ok(false)} out of date (${esc(s.script_version||"older version")}; needs ${esc(s.script_expected)}): <button class="sm" onclick="copyScript()">Copy script</button>, paste it in Extensions → Apps Script and save, then Deploy → Manage deployments → pencil → Version: <b>New version</b> → Deploy`]]:[]),
     ["TBTgen folder",`<span class="mono">${esc(s.root)}</span>`],["Decks & videos",`<span class="mono">${esc(s.out)}</span>`]];
   let html=`<div class="card"><h2>Setup</h2><div class="kv">${rows.map(([k,v])=>`<div>${k}</div><div>${v}</div>`).join("")}</div>
     <div class="row" style="margin-top:12px"><button id="testConn">${s.config?"Test Google Sheet connection":"Reload data"}</button><span id="testRes" class="small"></span></div></div>`;
@@ -2519,7 +2526,7 @@ async function refreshSource(){const s=await get("/api/status");$("#source").tex
   const old=s.source==="Google Sheet"&&s.script_version!==null&&s.script_version!==undefined&&s.script_version<s.script_expected;
   let ban=$("#scriptBanner");if(old&&!ban){ban=document.createElement("div");ban.id="scriptBanner";ban.className="card note bad";document.querySelector("main").insertBefore(ban,document.querySelector("nav")||document.querySelector("main").children[1])}
   if(ban){ban.classList.toggle("hidden",!old);if(old)ban.innerHTML=`<strong>The Google Sheet's script is out of date</strong> (${esc(s.script_version||"an older version")}; this TBTgen needs ${esc(s.script_expected)}), so some saves will be refused.
-    Paste in <span class="mono">tbtgen_sheet.gs</span>, save, then <b>Deploy → Manage deployments → pencil → Version: New version → Deploy</b>, then Reload data.`}
+    <button class="sm" onclick="copyScript()">Copy script</button> then in the sheet: Extensions → Apps Script, select all, paste, save, then <b>Deploy → Manage deployments → pencil → Version: New version → Deploy</b>, then Reload data.`}
   $("#openSheet").classList.toggle("hidden",!(s.sheet_url||s.source==="trivia_bank.xlsx"));$("#openSheet").textContent=s.sheet_url?"Open Google Sheet":"Open spreadsheet";return s}
 $("#reloadData").onclick=async()=>{$("#reloadData").disabled=true;$("#reloadData").textContent="Reading…";const r=await post("/api/reload");
   $("#reloadData").disabled=false;$("#reloadData").textContent="Reload data";if(r.error){alert("Couldn't read the spreadsheet: "+r.error);return}

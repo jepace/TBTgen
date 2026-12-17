@@ -56,8 +56,13 @@ is used; `--bank some.xlsx` forces a file.
 - **After `tbtgen_sheet.gs` changes**, paste in the new version and use Deploy → Manage deployments → edit →
   Version: **New version** (the URL stays the same). Until then the app's saves may be refused.
 - To cut off access: **TBTgen → Make a new generator key** (then update `tbtgen_config.json`).
-- The script also adds **TBTgen → Pull schedule from calendar…**: it reads a week from the Trivia By Troy Schedule
-  calendar and adds a Schedule row per night ("Venue - Host" → venue, host). Troy then picks each night's set.
+- The script copies the Trivia By Troy Schedule calendar to the Schedule tab, one row per night ("Venue - Host" →
+  venue, host); Troy then picks each night's set. **TBTgen → Daily calendar sync on/off…** turns on a sync every
+  morning for the next 14 days (Google asks once for permission to run on a timer); **Sync schedule from calendar
+  now** runs it at once, **Pull a week from the calendar…** does a chosen week. Nights are matched by date + venue:
+  a host change updates the row (and, if a set was already picked, the `calendar_status` column says so: the
+  Nights tab shows it with an OK button to clear it); an event removed from the calendar marks the night
+  `cancelled` (skipped by builds, still shown in the app; it comes back if the event does). The set is never changed.
 
 ## The app
 Double-click **TBTgen.command** (or run `python3 tbtgen_app.py`); your browser opens the app. Leave the Terminal
@@ -98,7 +103,7 @@ New rows get IDs automatically (Google Sheets: as you type; .xlsx: on every buil
 | **Sets** | set_id, round 1–3, slot 1–3, category_id, bonus (exactly one `Y`), tiebreaker_id (the set's tiebreaker group) |
 | **Tiebreakers** | tiebreaker_id (a group, e.g. `T001`), order, question, answer. A set picks one group; a group can be reused |
 | **Venues** | venue_id, name, logo, region, night, upcoming_nights, active, calendar_name (as written in calendar events), audience |
-| **Schedule** | date, venue_id, set_id, host, calendar_event. Nights without a set are skipped |
+| **Schedule** | date, venue_id, set_id, host, calendar_event, calendar_status (written by the calendar sync). Nights without a set, or cancelled, are skipped |
 | **Usage** | which venue heard which question, in which category, when (written by "Log as played" / `--record`) |
 | **Settings** | default_seconds, media_extra_seconds, repeat_lookback_days, calendar_id, AI settings, … |
 

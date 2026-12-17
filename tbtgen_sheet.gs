@@ -1,4 +1,4 @@
-// ===== TBTgen sheet script · VERSION 2026-12-07 05:56 · paste ALL of this file, replacing everything =====
+// ===== TBTgen sheet script · VERSION 2026-12-17 23:29 · paste ALL of this file, replacing everything =====
 /**
  * TBTgen helpers for the Trivia Bank Google Sheet.
  *
@@ -17,13 +17,15 @@
  * Don't delete question/category rows: mark them retired instead, so their IDs and history stay intact.
  *
  * 2) Schedule
- * - "Pull schedule from calendar" asks for a week (any date in it) and reads the calendar named by the
- *   `calendar_id` row on the Settings tab. Each event "Venue - Host" becomes a Schedule row:
- *   date, venue_id (matched on the Venues tab's calendar_name column), host, calendar_event. The set_id cell
- *   is left empty for Troy to choose (drop-down of the sets on the Sets tab).
- * - Running it again for the same week only adds events that aren't there yet.
- * - Events whose venue isn't on the Venues tab are still added (venue_id left empty) and listed at the end,
- *   so you can add the venue and fill in its venue_id.
+ * - The calendar named by the `calendar_id` row on the Settings tab is copied to the Schedule tab. Each event
+ *   "Venue - Host" is one night: date, venue_id (matched on the Venues tab's calendar_name column), host,
+ *   calendar_event. The set_id cell is left empty for Troy to choose and is never changed by the sync.
+ * - "Daily calendar sync on/off…" runs it every morning for the next 14 days (asks once for permission to run
+ *   on a timer). "Sync schedule from calendar now" does the same at once; "Pull a week…" does a chosen week.
+ * - Nights are matched by date + venue: a changed host is updated (calendar_status notes it when a set was
+ *   already picked), a removed event marks its row "cancelled" (not deleted; it comes back if the event does).
+ * - Events whose venue isn't on the Venues tab are still added (venue_id left empty) and listed,
+ *   so you can add the venue; the next sync fills in its venue_id.
  *
  * 3) Generator access (lets build.py read this sheet and log Usage, with no Google Cloud setup)
  * - TBTgen > Set up generator access… creates a secret key and shows the steps:
@@ -42,7 +44,9 @@ const ID_RULES = {
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('TBTgen')
-    .addItem('Pull schedule from calendar…', 'pullScheduleFromCalendar')
+    .addItem('Sync schedule from calendar now', 'syncScheduleNow')
+    .addItem('Pull a week from the calendar…', 'pullScheduleFromCalendar')
+    .addItem('Daily calendar sync on/off…', 'toggleDailySync')
     .addItem('Assign missing IDs', 'assignAllMissingIds')
     .addSeparator()
     .addItem('Set up generator access…', 'setupGeneratorAccess')
@@ -107,17 +111,13 @@ function nextNumber_(sh, rule) {
 
 // ---------------------------------------------------------------- schedule
 
+const SYNC_DAYS = 14;          // the daily sync looks this many days ahead
+const SYNC_HANDLER = 'syncScheduleDaily';
+
+/** Menu: pull one chosen week (e.g. further ahead than the daily sync looks). */
 function pullScheduleFromCalendar() {
   const ui = SpreadsheetApp.getUi();
-  const ss = SpreadsheetApp.getActive();
-  const tz = ss.getSpreadsheetTimeZone();
-
-  const calId = settingValue_(ss, 'calendar_id');
-  if (!calId) { ui.alert('Add a calendar_id row to the Settings tab first.'); return; }
-  const cal = CalendarApp.getCalendarById(calId);
-  if (!cal) { ui.alert('Could not open calendar ' + calId + '. Is it shared with you?'); return; }
-
-  // which week?
+  const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
   const nextMon = mondayOf_(new Date(Date.now() + 7 * 864e5));
   const resp = ui.prompt('Pull schedule from calendar',
     'Any date in the week to pull (yyyy-mm-dd). Leave blank for the week of ' +
@@ -126,51 +126,182 @@ function pullScheduleFromCalendar() {
   const typed = resp.getResponseText().trim();
   const start = typed ? mondayOf_(new Date(typed + 'T12:00:00')) : nextMon;
   if (isNaN(start)) { ui.alert('Could not read the date "' + typed + '".'); return; }
-  const end = new Date(start.getTime() + 7 * 864e5);
+  try {
+    ui.alert(syncSummary_(syncSchedule_(start, new Date(start.getTime() + 7 * 864e5))));
+  } catch (err) { ui.alert(String(err && err.message || err)); }
+}
 
-  // venue lookup: calendar_name -> venue_id
-  const venues = tableRows_(ss.getSheetByName('Venues'));
-  const byCalName = {};
-  venues.forEach(v => { if (v.calendar_name) byCalName[norm_(v.calendar_name)] = v.venue_id; });
+/** Menu: sync the next SYNC_DAYS days now. */
+function syncScheduleNow() {
+  const ui = SpreadsheetApp.getUi();
+  try { ui.alert(syncSummary_(syncNextDays_())); } catch (err) { ui.alert(String(err && err.message || err)); }
+}
 
-  const sh = ss.getSheetByName('Schedule');
-  const hdr = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
-  const col = name => hdr.indexOf(name);
-  ['date', 'venue_id', 'set_id', 'host', 'calendar_event'].forEach(n => {
-    if (col(n) < 0) throw new Error('Schedule tab needs a "' + n + '" column');
-  });
-  const existing = {};
-  tableRows_(sh).forEach(r => {
-    if (r.date) existing[Utilities.formatDate(new Date(r.date), tz, 'yyyy-MM-dd') + '|' + r.calendar_event] = true;
-  });
+/** Time-driven trigger (installed by toggleDailySync). Google e-mails the sheet owner if it fails. */
+function syncScheduleDaily() {
+  syncNextDays_();
+}
 
-  const rows = [], unknown = [];
-  cal.getEvents(start, end).forEach(ev => {
-    if (ev.isAllDayEvent()) return;
-    const title = ev.getTitle().trim();
-    const parts = title.split(/\s+[-–—]\s+/);
-    const venueName = parts[0], host = parts.length > 1 ? parts.slice(1).join(' - ') : '';
-    const day = Utilities.formatDate(ev.getStartTime(), tz, 'yyyy-MM-dd');
-    if (existing[day + '|' + title]) return;
-    const venueId = byCalName[norm_(venueName)] || '';
-    if (!venueId) unknown.push(day + '  ' + title);
-    const row = new Array(hdr.length).fill('');
-    row[col('date')] = new Date(day + 'T12:00:00');
-    row[col('venue_id')] = venueId;
-    row[col('host')] = host;
-    row[col('calendar_event')] = title;
-    rows.push(row);
-  });
-
-  if (rows.length) {
-    const first = lastDataRow_(sh) + 1;
-    sh.getRange(first, 1, rows.length, hdr.length).setValues(rows);
-    sh.getRange(first, col('date') + 1, rows.length, 1).setNumberFormat('yyyy-mm-dd');
+/** Menu: turn the daily sync on or off. */
+function toggleDailySync() {
+  const ui = SpreadsheetApp.getUi();
+  const mine = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === SYNC_HANDLER);
+  if (mine.length) {
+    mine.forEach(t => ScriptApp.deleteTrigger(t));
+    ui.alert('Daily calendar sync is now OFF.\n\nUse "Sync schedule from calendar now" or this menu item to turn it back on.');
+    return;
   }
-  let msg = rows.length + ' night(s) added for the week of ' + Utilities.formatDate(start, tz, 'MMM d') + '.';
-  if (rows.length) msg += '\nPick a set for each one in the set_id column.';
-  if (unknown.length) msg += '\n\nThese venues are not on the Venues tab (calendar_name column):\n' + unknown.join('\n');
+  ScriptApp.newTrigger(SYNC_HANDLER).timeBased().everyDays(1).atHour(5).create();
+  let msg = 'Daily calendar sync is now ON: every morning (around 5 am) the next ' + SYNC_DAYS +
+            ' days of the calendar are copied to the Schedule tab.';
+  try { msg += '\n\nFirst run:\n' + syncSummary_(syncNextDays_()); } catch (err) { msg += '\n\n' + (err && err.message || err); }
   ui.alert(msg);
+}
+
+function syncNextDays_() {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return syncSchedule_(start, new Date(start.getTime() + (SYNC_DAYS + 1) * 864e5));
+}
+
+/**
+ * Make the Schedule tab match the calendar for [start, end). Nights are matched by date + venue, so:
+ *  - a new event adds a row (set_id left empty for Troy);
+ *  - a changed host (or event title) updates the row; if a set was already picked, calendar_status says what changed;
+ *  - an event that is gone marks its row "cancelled" (never deleted: the set Troy picked stays visible);
+ *    an event that comes back clears it. Rows typed in by hand (no calendar_event) are left alone.
+ * set_id is never touched.
+ */
+function syncSchedule_(start, end) {
+  const ss = SpreadsheetApp.getActive();
+  const tz = ss.getSpreadsheetTimeZone();
+  const calId = settingValue_(ss, 'calendar_id');
+  if (!calId) throw new Error('Add a calendar_id row to the Settings tab first.');
+  const cal = CalendarApp.getCalendarById(calId);
+  if (!cal) throw new Error('Could not open calendar ' + calId + '. Is it shared with you?');
+
+  const lock = LockService.getDocumentLock();
+  lock.waitLock(30000);
+  try {
+    const byCalName = {};
+    tableRows_(ss.getSheetByName('Venues')).forEach(v => {
+      if (v.calendar_name && !isYes_(v.deleted)) byCalName[norm_(v.calendar_name)] = String(v.venue_id);
+    });
+
+    const sh = ss.getSheetByName('Schedule');
+    let hdr = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(h => String(h).trim());
+    ['date', 'venue_id', 'set_id', 'host', 'calendar_event'].forEach(n => {
+      if (hdr.indexOf(n) < 0) throw new Error('Schedule tab needs a "' + n + '" column');
+    });
+    if (hdr.indexOf('calendar_status') < 0) {   // added the first time the sync runs
+      sh.getRange(1, hdr.length + 1).setValue('calendar_status');
+      hdr = hdr.concat(['calendar_status']);
+    }
+    const col = name => hdr.indexOf(name);
+    const day = d => Utilities.formatDate(d, tz, 'yyyy-MM-dd');
+    const startDay = day(start), endDay = day(end);
+    const venueKey = (venueId, venueName) => venueId ? venueId : 'cal:' + norm_(venueName);
+    const splitTitle = t => {
+      const parts = String(t).trim().split(/\s+[-–—]\s+/);
+      return { venue: parts[0], host: parts.length > 1 ? parts.slice(1).join(' - ') : '' };
+    };
+
+    // existing rows in the window, by date|venue (a row with a set wins over a duplicate without one)
+    const last = lastDataRow_(sh);
+    const vals = last >= 2 ? sh.getRange(2, 1, last - 1, hdr.length).getValues() : [];
+    const rowsByKey = {}, rowsByName = {}, inWindow = [];
+    const better = (had, row) => !had || (!had.set_id && row.set_id);
+    vals.forEach((r, i) => {
+      const d = r[col('date')];
+      if (!(d instanceof Date) && !/^\d{4}-\d{2}-\d{2}/.test(String(d))) return;
+      const ds = d instanceof Date ? day(d) : String(d).slice(0, 10);
+      if (ds < startDay || ds >= endDay) return;
+      const row = { num: i + 2, date: ds, venue_id: String(r[col('venue_id')]).trim(),
+                    set_id: String(r[col('set_id')]).trim(), host: String(r[col('host')]).trim(),
+                    event: String(r[col('calendar_event')]).trim(), status: String(r[col('calendar_status')]).trim() };
+      row.key = ds + '|' + venueKey(row.venue_id, splitTitle(row.event).venue);
+      inWindow.push(row);
+      if (better(rowsByKey[row.key], row)) rowsByKey[row.key] = row;
+      if (row.event) {   // also by the venue as written in the calendar (venue_id typed in by hand, etc.)
+        const nk = ds + '|' + venueKey('', splitTitle(row.event).venue);
+        if (better(rowsByName[nk], row)) rowsByName[nk] = row;
+      }
+    });
+
+    const set = (row, name, value) => sh.getRange(row.num, col(name) + 1).setValue(value);
+    const stamp = Utilities.formatDate(new Date(), tz, 'MMM d');
+    const out = { start: startDay, end: day(new Date(end.getTime() - 864e5)), added: 0, updated: 0, cancelled: 0,
+                  restored: 0, changed: [], unknown: [] };
+    const matched = {}, added = [];
+
+    cal.getEvents(start, end).forEach(ev => {
+      if (ev.isAllDayEvent()) return;
+      const title = ev.getTitle().trim();
+      const t = splitTitle(title);
+      const ds = day(ev.getStartTime());
+      const venueId = byCalName[norm_(t.venue)] || '';
+      const key = ds + '|' + venueKey(venueId, t.venue);
+      if (matched[key]) return;   // the same venue twice on one day: keep the first
+      matched[key] = true;
+      if (!venueId) out.unknown.push(ds + '  ' + title);
+      let row = rowsByKey[key] || rowsByName[ds + '|' + venueKey('', t.venue)];
+      if (row && row.matched) row = null;
+      if (!row) {
+        const r = new Array(hdr.length).fill('');
+        r[col('date')] = new Date(ds + 'T12:00:00');
+        r[col('venue_id')] = venueId;
+        r[col('host')] = t.host;
+        r[col('calendar_event')] = title;
+        added.push(r);
+        return;
+      }
+      row.matched = true;
+      let touched = false;
+      if (venueId && row.venue_id !== venueId) { set(row, 'venue_id', venueId); touched = true; }
+      if (row.event !== title) { set(row, 'calendar_event', title); touched = true; }
+      if (norm_(row.host) !== norm_(t.host)) {
+        set(row, 'host', t.host);
+        touched = true;
+        if (row.set_id) {
+          const note = 'changed: host ' + (row.host || '?') + ' → ' + (t.host || '?') + ' (' + stamp + ')';
+          set(row, 'calendar_status', note);
+          out.changed.push(ds + '  ' + title + ' (was ' + (row.host || '?') + ')');
+          row.status = note;
+        }
+      }
+      if (/^cancelled/i.test(row.status)) { set(row, 'calendar_status', ''); out.restored++; touched = true; }
+      if (touched) out.updated++;
+    });
+
+    inWindow.forEach(row => {
+      if (row.matched || !row.event || /^cancelled/i.test(row.status)) return;
+      set(row, 'calendar_status', 'cancelled (' + stamp + ')');
+      out.cancelled++;
+    });
+
+    if (added.length) {
+      const first = lastDataRow_(sh) + 1;
+      sh.getRange(first, 1, added.length, hdr.length).setValues(added);
+      sh.getRange(first, col('date') + 1, added.length, 1).setNumberFormat('yyyy-mm-dd');
+      out.added = added.length;
+    }
+    return out;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function syncSummary_(r) {
+  let msg = 'Calendar ' + r.start + ' to ' + r.end + ': ' + r.added + ' night(s) added, ' + r.updated + ' updated, ' +
+            r.cancelled + ' cancelled' + (r.restored ? ', ' + r.restored + ' back on' : '') + '.';
+  if (r.added) msg += '\nPick a set for each new night in the set_id column.';
+  if (r.changed.length) msg += '\n\nThe host changed on nights that already have a set:\n' + r.changed.join('\n');
+  if (r.unknown.length) msg += '\n\nThese venues are not on the Venues tab (calendar_name column):\n' + r.unknown.join('\n');
+  return msg;
+}
+
+function isYes_(v) {
+  return /^(y|yes|true|1|x)$/i.test(String(v).trim());
 }
 
 function settingValue_(ss, key) {
@@ -238,7 +369,7 @@ function showKey_(key) {
 }
 
 // Bump when this script changes; TBTgen compares it with the version it expects (build.SCRIPT_VERSION).
-const SCRIPT_VERSION = '2026-12-07 05:56';
+const SCRIPT_VERSION = '2026-12-17 23:29';
 
 // A second, limited key that goes into the hosts' scorekeeper pages: it can only send a night's results
 // (submit_results), never read or change anything else. Made on first use; "Make a new generator key" doesn't
@@ -305,7 +436,7 @@ const EDITABLE = {
   CategoryQuestions: ['category_id', 'position', 'question_id'],
   Sets: ['set_id', 'round', 'slot', 'category_id', 'bonus', 'tiebreaker_id', 'deleted'],
   Tiebreakers: ['tiebreaker_id', 'order', 'question', 'answer', 'deleted'],
-  Schedule: ['date', 'venue_id', 'set_id', 'host', 'calendar_event'],
+  Schedule: ['date', 'venue_id', 'set_id', 'host', 'calendar_event', 'calendar_status'],
   Venues: ['venue_id', 'name', 'logo', 'region', 'night', 'upcoming_nights', 'active', 'calendar_name', 'audience',
            'team_max', 'size_penalty', 'penalty_per', 'deleted'],
   Teams: ['team_id', 'name', 'venue_id', 'aliases', 'active', 'notes', 'deleted'],

@@ -19,10 +19,15 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
 - Hosts are all on Macs today; presenting in PowerPoint is acceptable.
 - Real data: Google Drive folder "TBTgen"; schedule in the "Trivia By Troy Schedule" calendar
   (events named "Venue - Host", ~16 venues Mon-Thu).
-- Troy assigns a set to each night by hand (no fixed A/B groups). Flow: `tbtgen_sheet.gs` menu
-  "Pull schedule from calendar" adds Schedule rows (date, venue_id via Venues.calendar_name, host,
-  calendar_event) with set_id blank; Troy picks set_id from a drop-down; build.py skips rows with no set
-  or unknown venue (prints SKIPPED). Venues without a logo fall back to the TBT logo.
+- Troy assigns a set to each night by hand (no fixed A/B groups). Flow: `tbtgen_sheet.gs` syncSchedule_(start,end)
+  copies the calendar to Schedule (date, venue_id via Venues.calendar_name, host, calendar_event) with set_id blank;
+  Troy picks set_id from a drop-down; build.py skips rows with no set or unknown venue (prints SKIPPED). Venues without
+  a logo fall back to the TBT logo. Sync (2026-12-17): daily time trigger (toggleDailySync, 14 days ahead) + "now" + one
+  week; rows matched by date+venue (also by calendar venue text); host change updates (calendar_status "changed: host
+  A → B (date)" only when a set is picked); missing event -> calendar_status "cancelled (date)", never deleted; returns
+  -> cleared; hand-typed rows (no calendar_event) untouched; set_id never written; adds the calendar_status header if
+  missing. load_bank moves cancelled rows to bank["cancelled"]; app Nights shows them + OK button clears a change note.
+  Tested with a Node harness of fake Apps Script services, NOT yet in Google. The website no longer needs its iCal feed.
 - The Apps Script is syntax-checked and its parsing was tested in Node, but it has not been run in Google yet.
 - Slide 2 is the host slide: "Tonight's host" + name, script font (Schedule tab `host` column).
   Deck file names include the host: "2026-11-23 101 Wine Press (James).pptx".

@@ -158,7 +158,7 @@ def sheet_call(cfg, action, payload=None):
 
 
 SHEET_URL = None  # the Google Sheet's own address, when the web app reports it
-SCRIPT_VERSION = "2026-12-07 05:56"  # the tbtgen_sheet.gs this TBTgen expects (its SCRIPT_VERSION)
+SCRIPT_VERSION = "2026-12-17 23:29"  # the tbtgen_sheet.gs this TBTgen expects (its SCRIPT_VERSION)
 SHEET_SCRIPT = None    # the version the deployed script reports ("" = older than versioning)
 RESULTS_KEY = None     # the sheet's results-only key (see tbtgen_sheet.gs resultsKey_)
 
@@ -190,6 +190,10 @@ def load_config():
 DELETABLE = ("Questions", "Categories", "Sets", "Tiebreakers", "Venues", "Teams")
 
 
+def is_cancelled(row):
+    return str(row.get("calendar_status") or "").strip().lower().startswith("cancelled")
+
+
 def load_bank(tables):
     bank = {name: table_rows(vals) for name, vals in tables.items()}
     # "deleted" column: a row marked Y is gone for TBTgen (decks, app, checks) but stays in the sheet, so its ID is
@@ -197,6 +201,11 @@ def load_bank(tables):
     for name in DELETABLE:
         if name in bank:
             bank[name] = [r for r in bank[name] if not is_yes(r.get("deleted"))]
+    # nights the calendar sync marked cancelled (tbtgen_sheet.gs): kept apart so decks, pregame and checks skip them;
+    # the app still shows them (a set may have been picked already)
+    if "Schedule" in bank:
+        bank["cancelled"] = [r for r in bank["Schedule"] if is_cancelled(r)]
+        bank["Schedule"] = [r for r in bank["Schedule"] if not is_cancelled(r)]
     bank["settings"] = {r["key"]: r["value"] for r in bank["Settings"]}
     bank["venues"] = {r["venue_id"]: r for r in bank["Venues"]}
     bank["cats"] = {r["category_id"]: r for r in bank["Categories"] if r["category_id"]}
@@ -1297,6 +1306,11 @@ def main():
             and (days is None or as_date(r["date"]).weekday() in days)]
     if lo or hi:
         print(f"Dates: {lo or '…'} to {hi or '…'}" + (f", {a.day} only" if a.day else ""))
+    if only or venues or lo or hi:
+        for r in bank.get("cancelled", []):
+            if (only is None or (as_date(r["date"]), r["venue_id"]) in only) and (venues is None or r["venue_id"] in venues) \
+                    and (lo is None or as_date(r["date"]) >= lo) and (hi is None or as_date(r["date"]) <= hi):
+                print(f"SKIPPED: {as_date(r['date'])} {r.get('calendar_event') or r['venue_id']}: cancelled in the calendar")
     schedule = []
     for r in rows:
         label = f"{as_date(r['date'])} {r.get('calendar_event') or r['venue_id']}"

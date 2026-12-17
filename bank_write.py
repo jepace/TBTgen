@@ -24,7 +24,7 @@ EDITABLE = {
     "CategoryQuestions": ["category_id", "position", "question_id"],
     "Sets": ["set_id", "round", "slot", "category_id", "bonus", "tiebreaker_id", "deleted"],
     "Tiebreakers": ["tiebreaker_id", "order", "question", "answer", "deleted"],
-    "Schedule": ["date", "venue_id", "set_id", "host", "calendar_event"],
+    "Schedule": ["date", "venue_id", "set_id", "host", "calendar_event", "calendar_status"],
     "Venues": ["venue_id", "name", "logo", "region", "night", "upcoming_nights", "active", "calendar_name", "audience",
                "team_max", "size_penalty", "penalty_per", "deleted"],
     "Teams": ["team_id", "name", "venue_id", "aliases", "active", "notes", "deleted"],

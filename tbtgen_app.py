@@ -144,7 +144,7 @@ def api_week(spec):
     bank = get_bank()
     start, end = week_bounds(spec)
     nights = []
-    for r in bank["Schedule"]:
+    for r in bank["Schedule"] + bank.get("cancelled", []):
         if not r.get("date"):
             continue
         d = build.as_date(r["date"])
@@ -152,7 +152,9 @@ def api_week(spec):
             continue
         venue = bank["venues"].get(r["venue_id"])
         status = "ok"
-        if not venue:
+        if build.is_cancelled(r):
+            status = "cancelled"
+        elif not venue:
             status = "no_venue"
         elif not r.get("set_id"):
             status = "no_set"
@@ -161,6 +163,7 @@ def api_week(spec):
         nights.append({"date": str(d), "day": DAYS[d.weekday()], "venue_id": r["venue_id"],
                        "venue": venue["name"] if venue else (r.get("calendar_event") or r["venue_id"] or "?"),
                        "host": str(r.get("host") or ""), "set_id": str(r.get("set_id") or ""), "status": status,
+                       "calendar": str(r.get("calendar_status") or "").strip(),
                        "fit": audience_fit(bank, venue, r.get("set_id"))})
     nights.sort(key=lambda n: (n["date"], n["venue"]))
     return {"start": str(start), "end": str(end), "nights": nights, "sets": sorted(bank["sets"], reverse=True)}
@@ -1818,18 +1821,23 @@ RENDER.nights=()=>renderNights();
 function renderNights(){const shown=sortRows("nights",S.nights.filter(n=>S.dayOn.has(n.day)),{date:n=>n.date,venue:n=>n.venue,host:n=>n.host,set:n=>n.set_id});markSort("nights");
   if(S.rangeTxt)$("#range").textContent=S.rangeTxt+(shown.length<S.nights.length?` · ${shown.length} shown`:"");
   $("#rows").innerHTML=shown.length?shown.map(n=>{const ok=n.status==="ok";
-    const tag=n.status==="no_venue"?`<span class="tag bad">venue not on Venues tab</span>`:
+    const cal=n.status==="cancelled"?`<div class="small" style="color:var(--bad);margin-top:3px">✗ cancelled in the calendar${n.set_id?` (set ${esc(n.set_id)} was picked)`:""}</div>`:
+      n.calendar?`<div class="small" style="color:var(--warn);margin-top:3px">⚠ ${esc(n.calendar)} <button class="sm" data-calok="${n.date}" data-venue="${esc(n.venue_id)}" title="Clear this note">OK</button></div>`:"";
+    const tag=n.status==="cancelled"?"":n.status==="no_venue"?`<span class="tag bad">venue not on Venues tab</span>`:
       `<select class="setpick" data-date="${n.date}" data-venue="${esc(n.venue_id)}" title="Pick the set for this night (saved to the spreadsheet)">
         <option value="">— no set yet —</option>${(S.setIds||[]).map(id=>`<option value="${esc(id)}"${id===n.set_id?" selected":""}>${esc(id)}${setWeek(id)?" · "+esc(setWeek(id)):""}</option>`).join("")}
         ${n.status==="bad_set"?`<option selected>${esc(n.set_id)} (not on Sets tab)</option>`:""}</select>`;
     return `<tr class="${ok?"":"dim"}"><td class="c"><input type="checkbox" data-k="${n.date}:${esc(n.venue_id)}" ${ok&&n.sel!==false?"checked":""} ${ok?"":"disabled"}></td>
       <td>${n.day}</td><td class="hide-sm">${fmtDate(n.date)}</td><td>${md(n.venue)}${n.fit&&n.fit.audience.length?`<div>${gchips(n.fit.audience)}</div>`:""}</td><td>${md(n.host)}</td>
-      <td>${tag}${n.fit&&n.fit.low&&n.fit.low.length?`<div class="small" style="color:var(--warn);margin-top:3px" title="Under a quarter of this set's tagged questions suit them">⚠ light on ${esc(n.fit.low.join(", "))}</div>`:""}</td></tr>`}).join("")
-    :`<tr><td colspan="6" class="empty">No nights on the schedule for these days. Add them in the sheet (TBTgen menu → Pull schedule from calendar), then Reload data.</td></tr>`;
+      <td>${tag}${cal}${n.fit&&n.fit.low&&n.fit.low.length?`<div class="small" style="color:var(--warn);margin-top:3px" title="Under a quarter of this set's tagged questions suit them">⚠ light on ${esc(n.fit.low.join(", "))}</div>`:""}</td></tr>`}).join("")
+    :`<tr><td colspan="6" class="empty">No nights on the schedule for these days. The sheet copies them from the calendar (TBTgen menu → Sync schedule from calendar now, or turn on the daily sync), then Reload data.</td></tr>`;
   $$("#rows input").forEach(c=>c.onchange=()=>{const n=S.nights.find(x=>`${x.date}:${x.venue_id}`===c.dataset.k);if(n)n.sel=c.checked;countSel()});
   $$("#rows select.setpick").forEach(sel=>sel.onchange=async()=>{sel.disabled=true;
     const r=await edit({op:"upsert",tab:"Schedule",key:{date:sel.dataset.date,venue_id:sel.dataset.venue},values:{set_id:sel.value}});
-    if(r)toast(sel.value?`Set ${sel.value} saved for ${sel.dataset.venue}`:"Set cleared");S.loaded={};loadWeek()});countSel()}
+    if(r)toast(sel.value?`Set ${sel.value} saved for ${sel.dataset.venue}`:"Set cleared");S.loaded={};loadWeek()});
+  $$("#rows [data-calok]").forEach(b=>b.onclick=async()=>{b.disabled=true;
+    const r=await edit({op:"upsert",tab:"Schedule",key:{date:b.dataset.calok,venue_id:b.dataset.venue},values:{calendar_status:""}});
+    if(r){S.loaded={};loadWeek()}else b.disabled=false});countSel()}
 const selected=()=>$$("#rows input:checked").map(c=>c.dataset.k);
 function countSel(){const k=selected().length;$("#build").textContent=k?`Build ${k} deck${k>1?"s":""}`:"Build";$("#build").disabled=$("#check").disabled=!k||!!S.polling}
 async function loadWeek(){S.loaded.nights=true;$("#range").textContent="Loading schedule…";$("#rows").innerHTML="";

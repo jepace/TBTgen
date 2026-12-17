@@ -795,7 +795,7 @@ def api_files():
 def api_status():
     st = {"missing": MISSING, "ffmpeg": bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
           "config": (ROOT / "tbtgen_config.json").exists(), "out": str(OUT), "python": sys.version.split()[0],
-          "root": str(ROOT)}
+          "root": str(ROOT), "version": version_info()}
     st["remote"] = ({"hostname": REMOTE["hostname"], "port": REMOTE["port"]} if REMOTE else None)
     st["remote_problem"] = remote.problem()
     if not MISSING:
@@ -1338,6 +1338,16 @@ class Handler(BaseHTTPRequestHandler):
             target = DATA["sheet_url"] if DATA["sheet_url"] else str(ROOT / "trivia_bank.xlsx")
             webbrowser.open(target) if target.startswith("http") else open_path(target)
             return self.send_json({"ok": True})
+        if path == "/api/update":
+            with JOB_LOCK:
+                busy = not JOB["done"]
+            if busy:
+                return self.send_json({"error": "Wait until the current job finishes."}, 409)
+            r = self_update()
+            if r.get("updated") and r.get("restarts"):
+                # the login item (launchd) starts TBTgen again when it exits with an error code
+                threading.Timer(1.0, lambda: os._exit(75)).start()
+            return self.send_json(r, 200 if not r.get("error") else 400)
         if path == "/api/quit":
             self.send_json({"ok": True})
             threading.Thread(target=self.server.shutdown, daemon=True).start()
@@ -1365,6 +1375,53 @@ def free_port(preferred=8642):
     return 0
 
 
+def git(*args, timeout=60):
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, timeout=timeout)
+
+
+def version_info():
+    """This copy's version (Git commit), or {} when it isn't a Git checkout."""
+    if not (ROOT / ".git").exists() or not shutil.which("git"):
+        return {}
+    try:
+        r = git("log", "-1", "--format=%h %cs")
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if r.returncode:
+        return {}
+    commit, _, date = r.stdout.strip().partition(" ")
+    return {"commit": commit, "date": date, "auto_start": os.environ.get("TBTGEN_LOGIN_ITEM") == "1"}
+
+
+def self_update():
+    """Bring this copy up to date with GitHub (fast-forward only: never overwrites changes made here)."""
+    if not version_info():
+        return {"error": "This copy of TBTgen wasn't installed with Git, so it can't update itself. "
+                         "Run install.sh again (see README)."}
+    try:
+        before = git("rev-parse", "HEAD").stdout.strip()
+        branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip() or "main"
+        f = git("fetch", "--quiet", "origin", branch, timeout=180)
+        if f.returncode:
+            return {"error": "Couldn't reach GitHub: " + (f.stderr.strip() or "unknown error")}
+        changed = [ln[3:] for ln in git("status", "--porcelain", "--untracked-files=no").stdout.splitlines()]
+        m = git("merge", "--ff-only", "--quiet", "FETCH_HEAD")
+        if m.returncode:
+            why = (" Files changed on this Mac: " + ", ".join(changed[:5])) if changed else ""
+            return {"error": "Couldn't update automatically." + why + " " + m.stderr.strip()}
+        after = git("rev-parse", "HEAD").stdout.strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        return {"error": f"Update failed: {e}"}
+    if before == after:
+        return {"updated": False, "message": "Already up to date."}
+    n = git("rev-list", "--count", f"{before}..{after}").stdout.strip()
+    restarts = os.environ.get("TBTGEN_LOGIN_ITEM") == "1"
+    return {"updated": True, "restarts": restarts, "changes": n,
+            "message": f"Updated ({n} change{'' if n == '1' else 's'}). "
+                       + ("TBTgen restarts in a moment: reload this page." if restarts
+                          else "Quit TBTgen and open it again to use the new version.")}
+
+
 def keep_awake():
     """While remote access is on, stop the Mac from idle-sleeping (it can't answer the tunnel asleep)."""
     if sys.platform == "darwin" and shutil.which("caffeinate"):
@@ -1389,6 +1446,13 @@ def main():
         except OSError:
             print(f"Port {port} is busy (is TBTgen already running?). Remote access needs that port: "
                   "quit the other copy and try again.", file=sys.stderr)
+            sys.exit(1)
+    elif "--port" in sys.argv:   # the login item (install.sh) uses a fixed port so a bookmark keeps working
+        try:
+            port = int(sys.argv[sys.argv.index("--port") + 1])
+            srv = Server(("127.0.0.1", port), Handler)
+        except (IndexError, ValueError, OSError) as e:
+            print(f"Can't use that port: {e}", file=sys.stderr)
             sys.exit(1)
     else:
         srv = Server(("127.0.0.1", free_port()), Handler)
@@ -1915,6 +1979,7 @@ async function loadStatus(){const s=await get("/api/status");const ok=b=>b?'<spa
     ...(s.config&&s.script_version!==undefined&&s.source==="Google Sheet"?[["Sheet script",s.script_version>=s.script_expected?`${ok(true)} up to date (${esc(s.script_version)}) <button class="sm" onclick="copyScript()">Copy script</button>`:
       `${ok(false)} out of date (${esc(s.script_version||"older version")}; needs ${esc(s.script_expected)}): <button class="sm" onclick="copyScript()">Copy script</button>, paste it in Extensions → Apps Script and save, then Deploy → Manage deployments → pencil → Version: <b>New version</b> → Deploy`]]:[]),
     ["Remote access",s.remote?`${ok(true)} https://${esc(s.remote.hostname)}/ via Cloudflare Tunnel (port ${s.remote.port})${s.via_remote?" · you're using it now":""}`:s.remote_problem?`${ok(false)} ${esc(s.remote_problem)}`:`<span class="muted">off (see README: “Use TBTgen away from the Mac”)</span>`],
+    ["Version",s.version&&s.version.commit?`${esc(s.version.date)} <span class="muted mono">(${esc(s.version.commit)})</span>${s.version.auto_start?' <span class="muted">· starts when the Mac logs in</span>':""} <button class="sm" id="updBtn">Update TBTgen</button> <span id="updRes" class="small"></span>`:`<span class="muted">not installed with Git: can't update itself</span>`],
     ["TBTgen folder",`<span class="mono">${esc(s.root)}</span>`],["Decks & videos",`<span class="mono">${esc(s.out)}</span>`]];
   let html=`<div class="card"><h2>Setup</h2><div class="kv">${rows.map(([k,v])=>`<div>${k}</div><div>${v}</div>`).join("")}</div>
     <div class="row" style="margin-top:12px"><button id="testConn">${s.config?"Test Google Sheet connection":"Reload data"}</button><span id="testRes" class="small"></span></div></div>`;
@@ -1930,6 +1995,8 @@ async function loadStatus(){const s=await get("/api/status");const ok=b=>b?'<spa
   if(s.fonts)html+=`<div class="card"><h2>Video fonts</h2><p class="muted small" style="margin-top:0">Decks use Trebuchet MS, Savoye LET and Brush Script MT by name. Videos draw text themselves with these font files:</p>
     <div class="kv">${Object.entries(s.fonts).map(([k,v])=>`<div>${esc(k)}</div><div class="mono">${esc(v)}</div>`).join("")}</div></div>`;
   $("#statusBody").innerHTML=html;
+  if($("#updBtn"))$("#updBtn").onclick=async()=>{$("#updRes").textContent="Checking GitHub…";const r=await post("/api/update");
+    $("#updRes").textContent=r.error||r.message;$("#updRes").style.color=r.error?"var(--bad)":"var(--ok)";if(r.restarts)setTimeout(()=>location.reload(),6000)};
   $("#testConn").onclick=async()=>{$("#testRes").textContent="Reading…";const r=await post("/api/reload");
     const msg=r.error?`<span class="bad-i">✗ ${esc(r.error)}</span>`:`<span class="ok-i">✓ read ${esc(r.source)} at ${esc(r.loaded_at)}</span>`;
     if(!r.error){refreshSource();await loadStatus()}$("#testRes").innerHTML=msg}}

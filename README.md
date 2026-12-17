@@ -22,6 +22,19 @@ an at-home video version, from a browser-based app or the command line.
   next to the `.pptx`. Uses Keynote Creator Studio when installed, else the classic Keynote. Still being tested.
 
 ## Mac setup (once)
+**Easy way (for a non-technical user's Mac, e.g. Troy's):** open Terminal and paste
+```
+curl -fsSL https://raw.githubusercontent.com/jepace/TBTgen/main/install.sh | bash
+```
+(or double-click **Install TBTgen.command** in a TBTgen folder). It installs Homebrew, Python, ffmpeg and Cloudflare's
+tunnel, downloads TBTgen to `~/TBTgen`, asks for the Google Sheet and Cloudflare keys (Return skips any), and makes
+TBTgen **start by itself at login** with no Terminal window, at http://127.0.0.1:8642/ (a TBTgen icon goes on the
+Desktop). After that: Status tab → **Update TBTgen** pulls the latest version and restarts. Run it again any time to
+repair or change keys. Log: `~/Library/Logs/TBTgen.log`. To remove the login item:
+`launchctl bootout gui/$(id -u)/com.triviabytroy.tbtgen; rm ~/Library/LaunchAgents/com.triviabytroy.tbtgen.plist`.
+The first time TBTgen reads a deck folder or drives Keynote, macOS may ask to allow python3: click Allow.
+
+**By hand:**
 ```
 brew install python ffmpeg
 python3 -m pip install --user --break-system-packages python-pptx openpyxl pillow lxml
@@ -193,7 +206,8 @@ Set up once (Cloudflare dashboard → Zero Trust):
    ```json
    "remote": {"hostname": "admin.triviabytroy.com", "team": "<team>", "aud": "<AUD tag>", "port": 8642}
    ```
-Start TBTgen as usual; Status shows **Remote access**. With remote access on, TBTgen always uses port 8642 and keeps
+Start TBTgen as usual (or run install.sh, which asks for these values and installs the tunnel service from its token);
+Status shows **Remote access**. With remote access on, TBTgen always uses port 8642 and keeps
 the Mac from idle-sleeping while it runs (closing a laptop lid still sleeps it). Through the admin address, Quit,
 Open/Reveal on the Mac, Open spreadsheet (a file) and the Mac file pickers are refused; use Download in Files.
 

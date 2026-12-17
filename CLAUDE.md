@@ -147,3 +147,7 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
   accepts tbtgen_config.json remote.hostname only with a valid Cf-Access-Jwt-Assertion (RS256 checked with pow(), keys from
   <team>.cloudflareaccess.com/cdn-cgi/access/certs, aud + iss + exp). LOCAL_ONLY POSTs refused remotely; page gets REMOTE flag.
   Fixed port when remote; caffeinate -i -w on macOS. Tested with a local RSA key; real tunnel/Access NOT set up yet.
+- Easy install (install.sh + "Install TBTgen.command"): brew python/ffmpeg/cloudflared, git clone to ~/TBTgen, pip --user, keys ->
+  tbtgen_config.json, `sudo cloudflared service install <token>`, LaunchAgent com.triviabytroy.tbtgen (--no-browser --port 8642,
+  TBTGEN_LOGIN_ITEM=1, KeepAlive on non-zero exit), Desktop TBTgen.webloc. Status "Update TBTgen" = /api/update: git fetch +
+  merge --ff-only; exits 75 so launchd restarts it. TBTgen.command just opens the page if 8642 answers. install.sh NOT run on a Mac yet.

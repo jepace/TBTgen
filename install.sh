@@ -9,8 +9,9 @@
 # Return to skip any question.
 set -u
 REPO="https://github.com/jepace/TBTgen.git"
-LABEL="com.triviabytroy.tbtgen"
-PORT=8642
+# TBTGEN_LABEL / TBTGEN_PORT / TBTGEN_NO_ICON=1 are for testing a second copy next to a real install
+LABEL="${TBTGEN_LABEL:-com.triviabytroy.tbtgen}"
+PORT="${TBTGEN_PORT:-8642}"
 say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
 fail() { printf '\n\033[31m%s\033[0m\n' "$*"; read -r -p "Press Return to close." _ </dev/tty; exit 1; }
 ask()  { local a; read -r -p "$1 " a </dev/tty; printf '%s' "$a"; }
@@ -122,7 +123,7 @@ launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null
 launchctl bootstrap "gui/$(id -u)" "$PLIST" || fail "Couldn't start TBTgen at login (see ~/Library/Logs/TBTgen.log)."
 
 # --- a shortcut on the Desktop ---------------------------------------------------------------------------------------
-cat >"$HOME/Desktop/TBTgen.webloc" <<WEBLOC
+[ "${TBTGEN_NO_ICON:-}" = 1 ] || cat >"$HOME/Desktop/TBTgen.webloc" <<WEBLOC
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict><key>URL</key><string>http://127.0.0.1:$PORT/</string></dict></plist>

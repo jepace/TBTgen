@@ -158,3 +158,8 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
   merge --ff-only; exits 75 so launchd restarts it. TBTgen.command just opens the page if 8642 answers. Tested on James's Mac
   2026-12-17 (macOS 26, test label/port 8699): install, login item, update+restart all worked; Homebrew-install and cloudflared
   service steps not exercised (brew present, no tty). brew installs only missing formulae; PYTHONUNBUFFERED for the log.
+- Website publishing (2026-12-17): gs publishSchedule_() POSTs {nights:[{date,start,end,venue,venue_id,host}]} (next 14 days from the
+  calendar) to Settings.website_url + /api/schedule with Bearer Script Property TBTGEN_SITE_KEY, after syncScheduleDaily (throws if
+  refused, so Google e-mails) and in the Sync now / toggle alerts. Site side (TriviaByTroy.com repo): functions/api/schedule.js
+  (Pages Function, KV TBT_DATA, secret PUBLISH_KEY) + js/schedule.js (fills .week-grid/.event-cards/.venue-grid; static HTML is the
+  fallback). Tested in Node + Playwright with fakes; not deployed.

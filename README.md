@@ -63,6 +63,10 @@ is used; `--bank some.xlsx` forces a file.
   a host change updates the row (and, if a set was already picked, the `calendar_status` column says so: the
   Nights tab shows it with an OK button to clear it); an event removed from the calendar marks the night
   `cancelled` (skipped by builds, still shown in the app; it comes back if the event does). The set is never changed.
+- **TBTgen → Set up website publishing…** makes the daily sync (and "Sync now") also send the next 14 days of the
+  calendar (date, times, venue, host; nothing else) to triviabytroy.com/api/schedule, which the website's events and
+  home pages show. It gives a key and the two Cloudflare Pages settings to add (KV binding `TBT_DATA`, secret
+  `PUBLISH_KEY`).
 
 ## The app
 Double-click **TBTgen.command** (or run `python3 tbtgen_app.py`); your browser opens the app. Leave the Terminal

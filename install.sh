@@ -13,8 +13,8 @@ REPO="https://github.com/jepace/TBTgen.git"
 LABEL="${TBTGEN_LABEL:-com.triviabytroy.tbtgen}"
 PORT="${TBTGEN_PORT:-8642}"
 say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
-fail() { printf '\n\033[31m%s\033[0m\n' "$*"; read -r -p "Press Return to close." _ </dev/tty; exit 1; }
-ask()  { local a; read -r -p "$1 " a </dev/tty; printf '%s' "$a"; }
+fail() { printf '\n\033[31m%s\033[0m\n' "$*"; read -r -p "Press Return to close." _ </dev/tty 2>/dev/null; exit 1; }
+ask()  { local a=""; read -r -p "$1 " a </dev/tty 2>/dev/null; printf '%s' "$a"; }
 
 [ "$(uname)" = "Darwin" ] || fail "This installer is for macOS."
 
@@ -36,7 +36,10 @@ command -v brew >/dev/null 2>&1 || fail "Homebrew isn't available."
 BREW_BIN="$(brew --prefix)/bin"
 
 say "Installing Python, ffmpeg and Cloudflare's tunnel…"
-brew install python ffmpeg cloudflared || fail "brew install failed."
+# only what is missing: a re-run must not upgrade a working ffmpeg behind Troy's back
+for f in python ffmpeg cloudflared; do
+  brew list --formula "$f" >/dev/null 2>&1 || brew install "$f" || fail "brew install $f failed."
+done
 PY="$BREW_BIN/python3"
 [ -x "$PY" ] || fail "Homebrew's python3 not found."
 
@@ -98,6 +101,7 @@ fi
 say "Making TBTgen start when this Mac logs in…"
 mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
+LOG="$HOME/Library/Logs/$( [ "$LABEL" = com.triviabytroy.tbtgen ] && echo TBTgen || echo "$LABEL").log"
 cat >"$PLIST" <<PLISTEOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -111,16 +115,17 @@ cat >"$PLIST" <<PLISTEOF
   <key>EnvironmentVariables</key><dict>
     <key>PATH</key><string>$BREW_BIN:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>TBTGEN_LOGIN_ITEM</key><string>1</string>
+    <key>PYTHONUNBUFFERED</key><string>1</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
   <key>ThrottleInterval</key><integer>10</integer>
-  <key>StandardOutPath</key><string>$HOME/Library/Logs/TBTgen.log</string>
-  <key>StandardErrorPath</key><string>$HOME/Library/Logs/TBTgen.log</string>
+  <key>StandardOutPath</key><string>$LOG</string>
+  <key>StandardErrorPath</key><string>$LOG</string>
 </dict></plist>
 PLISTEOF
 launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null
-launchctl bootstrap "gui/$(id -u)" "$PLIST" || fail "Couldn't start TBTgen at login (see ~/Library/Logs/TBTgen.log)."
+launchctl bootstrap "gui/$(id -u)" "$PLIST" || fail "Couldn't start TBTgen at login (see $LOG)."
 
 # --- a shortcut on the Desktop ---------------------------------------------------------------------------------------
 [ "${TBTGEN_NO_ICON:-}" = 1 ] || cat >"$HOME/Desktop/TBTgen.webloc" <<WEBLOC
@@ -129,8 +134,13 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST" || fail "Couldn't start TBTgen at lo
 <plist version="1.0"><dict><key>URL</key><string>http://127.0.0.1:$PORT/</string></dict></plist>
 WEBLOC
 
-for _ in 1 2 3 4 5 6 7 8 9 10; do curl -fs -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 1; done
+UP=""
+for _ in $(seq 1 20); do curl -fs -o /dev/null "http://127.0.0.1:$PORT/" && { UP=1; break; }; sleep 1; done
+[ -n "$UP" ] || fail "TBTgen didn't start. What it printed is in $LOG"
 say "Done. TBTgen is running and starts by itself whenever this Mac logs in."
-echo "Open it with the TBTgen icon on the Desktop (http://127.0.0.1:$PORT/). Updates: Status tab → Update TBTgen."
+if [ "${TBTGEN_NO_ICON:-}" = 1 ]; then echo "Open it at http://127.0.0.1:$PORT/"
+else echo "Open it with the TBTgen icon on the Desktop (http://127.0.0.1:$PORT/)."; fi
+echo "Updates: Status tab → Update TBTgen. Log: $LOG"
 open "http://127.0.0.1:$PORT/"
-read -r -p "Press Return to close." _ </dev/tty
+read -r -p "Press Return to close." _ </dev/tty 2>/dev/null
+exit 0

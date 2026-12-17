@@ -150,4 +150,6 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
 - Easy install (install.sh + "Install TBTgen.command"): brew python/ffmpeg/cloudflared, git clone to ~/TBTgen, pip --user, keys ->
   tbtgen_config.json, `sudo cloudflared service install <token>`, LaunchAgent com.triviabytroy.tbtgen (--no-browser --port 8642,
   TBTGEN_LOGIN_ITEM=1, KeepAlive on non-zero exit), Desktop TBTgen.webloc. Status "Update TBTgen" = /api/update: git fetch +
-  merge --ff-only; exits 75 so launchd restarts it. TBTgen.command just opens the page if 8642 answers. install.sh NOT run on a Mac yet.
+  merge --ff-only; exits 75 so launchd restarts it. TBTgen.command just opens the page if 8642 answers. Tested on James's Mac
+  2026-12-17 (macOS 26, test label/port 8699): install, login item, update+restart all worked; Homebrew-install and cloudflared
+  service steps not exercised (brew present, no tty). brew installs only missing formulae; PYTHONUNBUFFERED for the log.

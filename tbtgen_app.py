@@ -9,7 +9,7 @@ bank), Video (at-home videos, with a player), Files (decks, answer keys, videos)
 
 It runs build.py underneath, so the command line still works the same. Only this computer can reach the page
 (it listens on 127.0.0.1, and every request must carry a per-launch key). Close the Terminal window, or click
-Quit, to stop it.
+Quit, to stop it. Optional: use it from anywhere through a Cloudflare Tunnel + Access login (remote.py, README).
 """
 import datetime as dt
 import json
@@ -29,10 +29,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import remote
+
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "out"
 ASSETS = ROOT / "assets"
 TOKEN = secrets.token_urlsafe(16)
+REMOTE = None   # remote.load() at start-up: the Cloudflare Tunnel address + Access settings, when set up
+# things that act on the Mac's own screen or stop the app: refused when the request came through the tunnel
+LOCAL_ONLY = {"/api/quit", "/api/open", "/api/open-sheet", "/api/pick-decks", "/api/pick-folder"}
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 MISSING = []
@@ -791,6 +796,8 @@ def api_status():
     st = {"missing": MISSING, "ffmpeg": bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
           "config": (ROOT / "tbtgen_config.json").exists(), "out": str(OUT), "python": sys.version.split()[0],
           "root": str(ROOT)}
+    st["remote"] = ({"hostname": REMOTE["hostname"], "port": REMOTE["port"]} if REMOTE else None)
+    st["remote_problem"] = remote.problem()
     if not MISSING:
         if DATA["bank"] is None:
             try:
@@ -978,9 +985,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def host_ok(self):
         """Refuse requests whose Host isn't this app's own address. Stops a web page that points its own
-        domain name at 127.0.0.1 ("DNS rebinding") from loading the page, reading the token and using the API."""
+        domain name at 127.0.0.1 ("DNS rebinding") from loading the page, reading the token and using the API.
+        The remote (Cloudflare Tunnel) address is accepted only with a valid Cloudflare Access token, so the
+        app is never reachable from the internet without the Access sign-in, even if the tunnel is misconfigured."""
         port = self.server.server_address[1]
-        if self.headers.get("Host", "").lower() in (f"127.0.0.1:{port}", f"localhost:{port}"):
+        host = self.headers.get("Host", "").lower()
+        self.remote = False
+        if host in (f"127.0.0.1:{port}", f"localhost:{port}"):
+            return True
+        if REMOTE and host in (REMOTE["hostname"], f"{REMOTE['hostname']}:443"):
+            try:
+                remote.verify(self.headers.get("Cf-Access-Jwt-Assertion", ""), REMOTE)
+            except remote.AccessError as e:
+                print(f"Refused a remote request: {e}", file=sys.stderr, flush=True)
+                self.send_json({"error": "forbidden"}, 403)
+                return False
+            self.remote = True
             return True
         self.send_json({"error": "forbidden"}, 403)
         return False
@@ -991,7 +1011,7 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if u.path == "/":
-            b = PAGE.replace("__TOKEN__", TOKEN).encode()
+            b = PAGE.replace("__TOKEN__", TOKEN).replace("__REMOTE__", "true" if self.remote else "false").encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(b)))
@@ -1020,7 +1040,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"text": (ROOT / "tbtgen_sheet.gs").read_text(encoding="utf-8"),
                                        "version": build.SCRIPT_VERSION})
             if u.path == "/api/status":
-                return self.send_json(api_status())
+                return self.send_json(dict(api_status(), via_remote=self.remote))
             if MISSING:
                 return self.send_json({"error": "Python packages missing: " + ", ".join(MISSING)}, 500)
             if u.path == "/api/week":
@@ -1083,6 +1103,8 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.send_json({"error": "bad request"}, 400)
         path = urlparse(self.path).path
+        if self.remote and path in LOCAL_ONLY:
+            return self.send_json({"error": "This only works on the Mac running TBTgen."}, 403)
         if path == "/api/reload":
             try:
                 get_bank(force=True)
@@ -1343,11 +1365,39 @@ def free_port(preferred=8642):
     return 0
 
 
+def keep_awake():
+    """While remote access is on, stop the Mac from idle-sleeping (it can't answer the tunnel asleep)."""
+    if sys.platform == "darwin" and shutil.which("caffeinate"):
+        try:
+            subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+            return True
+        except OSError:
+            pass
+    return False
+
+
 def main():
-    port = free_port()
-    srv = Server(("127.0.0.1", port), Handler)
+    global REMOTE
+    REMOTE = remote.load()
+    if remote.problem():
+        print("WARNING: " + remote.problem(), file=sys.stderr)
+    if REMOTE:
+        # the tunnel points at one fixed port
+        port = REMOTE["port"]
+        try:
+            srv = Server(("127.0.0.1", port), Handler)
+        except OSError:
+            print(f"Port {port} is busy (is TBTgen already running?). Remote access needs that port: "
+                  "quit the other copy and try again.", file=sys.stderr)
+            sys.exit(1)
+    else:
+        srv = Server(("127.0.0.1", free_port()), Handler)
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
     print(f"TBTgen is running at {url}\nLeave this window open while you use it; close it (or click Quit) to stop.")
+    if REMOTE:
+        awake = keep_awake()
+        print(f"Remote access: https://{REMOTE['hostname']}/ (Cloudflare Access sign-in required)"
+              + ("; this Mac won't idle-sleep while TBTgen runs." if awake else "."))
     if "--no-browser" not in sys.argv:
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     try:
@@ -1647,7 +1697,7 @@ th.asc::after{content:" ▲";font-size:.75em}th.desc::after{content:" ▼";font-
 </section>
 </main>
 <script>
-const T="__TOKEN__",$=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const T="__TOKEN__",REMOTE=__REMOTE__,$=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const DAYS=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
 const S={week:[0,1,2,3,4].includes(new Date().getDay())?"this":"next",autoWeek:true,nights:[],dayOn:new Set(DAYS),polling:null,files:[],fKind:"",vHeight:"720",sets:[],qTimer:null,loaded:{}};
 /* ---------- sorting & paging (any table: <th data-tbl="id" data-sort="key">, a #pg-id div for the pager) ---------- */
@@ -1864,6 +1914,7 @@ async function loadStatus(){const s=await get("/api/status");const ok=b=>b?'<spa
     ["Google Sheet link",s.config?`${ok(true)} tbtgen_config.json found`:`<span class="muted">not set up: using trivia_bank.xlsx (see README: “Connect the generator to the Google Sheet”)</span>`],
     ...(s.config&&s.script_version!==undefined&&s.source==="Google Sheet"?[["Sheet script",s.script_version>=s.script_expected?`${ok(true)} up to date (${esc(s.script_version)}) <button class="sm" onclick="copyScript()">Copy script</button>`:
       `${ok(false)} out of date (${esc(s.script_version||"older version")}; needs ${esc(s.script_expected)}): <button class="sm" onclick="copyScript()">Copy script</button>, paste it in Extensions → Apps Script and save, then Deploy → Manage deployments → pencil → Version: <b>New version</b> → Deploy`]]:[]),
+    ["Remote access",s.remote?`${ok(true)} https://${esc(s.remote.hostname)}/ via Cloudflare Tunnel (port ${s.remote.port})${s.via_remote?" · you're using it now":""}`:s.remote_problem?`${ok(false)} ${esc(s.remote_problem)}`:`<span class="muted">off (see README: “Use TBTgen away from the Mac”)</span>`],
     ["TBTgen folder",`<span class="mono">${esc(s.root)}</span>`],["Decks & videos",`<span class="mono">${esc(s.out)}</span>`]];
   let html=`<div class="card"><h2>Setup</h2><div class="kv">${rows.map(([k,v])=>`<div>${k}</div><div>${v}</div>`).join("")}</div>
     <div class="row" style="margin-top:12px"><button id="testConn">${s.config?"Test Google Sheet connection":"Reload data"}</button><span id="testRes" class="small"></span></div></div>`;
@@ -2527,11 +2578,12 @@ async function refreshSource(){const s=await get("/api/status");$("#source").tex
   let ban=$("#scriptBanner");if(old&&!ban){ban=document.createElement("div");ban.id="scriptBanner";ban.className="card note bad";document.querySelector("main").insertBefore(ban,document.querySelector("nav")||document.querySelector("main").children[1])}
   if(ban){ban.classList.toggle("hidden",!old);if(old)ban.innerHTML=`<strong>The Google Sheet's script is out of date</strong> (${esc(s.script_version||"an older version")}; this TBTgen needs ${esc(s.script_expected)}), so some saves will be refused.
     <button class="sm" onclick="copyScript()">Copy script</button> then in the sheet: Extensions → Apps Script, select all, paste, save, then <b>Deploy → Manage deployments → pencil → Version: New version → Deploy</b>, then Reload data.`}
-  $("#openSheet").classList.toggle("hidden",!(s.sheet_url||s.source==="trivia_bank.xlsx"));$("#openSheet").textContent=s.sheet_url?"Open Google Sheet":"Open spreadsheet";return s}
+  $("#openSheet").classList.toggle("hidden",!(s.sheet_url||s.source==="trivia_bank.xlsx"));$("#openSheet").textContent=s.sheet_url?"Open Google Sheet":"Open spreadsheet";S.sheetUrl=s.sheet_url||"";return s}
 $("#reloadData").onclick=async()=>{$("#reloadData").disabled=true;$("#reloadData").textContent="Reading…";const r=await post("/api/reload");
   $("#reloadData").disabled=false;$("#reloadData").textContent="Reload data";if(r.error){alert("Couldn't read the spreadsheet: "+r.error);return}
   S.loaded={};$$("#qCat option").slice(1).forEach(o=>o.remove());refreshSource();showTab(store.get("tab","nights"))};
-$("#openSheet").onclick=()=>post("/api/open-sheet");
+$("#openSheet").onclick=()=>{if(REMOTE){if(S.sheetUrl)window.open(S.sheetUrl,"_blank","noopener");else toast("The spreadsheet file is on the Mac running TBTgen.",true);return}post("/api/open-sheet")};
+if(REMOTE)$("#quit").classList.add("hidden");
 $("#quit").onclick=async()=>{if(S.polling&&!confirm("Something is still running. Quit anyway?"))return;await post("/api/quit");
   document.body.innerHTML='<main><h1><b>TBT</b>gen stopped.</h1><p>You can close this tab.</p></main>'};
 

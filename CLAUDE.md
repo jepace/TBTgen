@@ -143,3 +143,7 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
   columns (after the (auto) ones); C0038-C0043 (duplicate imports) are marked deleted.
 - Live sheet has a "Script" tab: tbtgen_sheet.gs one line per row in column A (written as plain strings), so the user can copy
   column A into Apps Script. After EVERY .gs change (and bump_script_version.py), rewrite that tab too.
+- Remote access (remote.py): Cloudflare Tunnel (cloudflared on the Mac -> 127.0.0.1:8642) + Cloudflare Access. host_ok()
+  accepts tbtgen_config.json remote.hostname only with a valid Cf-Access-Jwt-Assertion (RS256 checked with pow(), keys from
+  <team>.cloudflareaccess.com/cdn-cgi/access/certs, aud + iss + exp). LOCAL_ONLY POSTs refused remotely; page gets REMOTE flag.
+  Fixed port when remote; caffeinate -i -w on macOS. Tested with a local RSA key; real tunnel/Access NOT set up yet.

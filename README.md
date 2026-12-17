@@ -176,6 +176,27 @@ big). Reads Keynote (.key, folder or single-file) and PowerPoint (.pptx) in plac
 `python3 import_decks.py DECK_OR_FOLDER... [--pictures] [--clips] [--again]`; output in `imports/<date-time>/`
 (import.json, review.xlsx).
 
+## Use TBTgen away from the Mac (optional)
+One Mac runs TBTgen as usual; anyone you allow opens **https://admin.triviabytroy.com** in any browser (phone
+included), signs in with Cloudflare Access (an emailed code), and gets the same app. Nothing is installed on their
+computer. The app still only listens on 127.0.0.1: a Cloudflare Tunnel on the Mac carries the traffic, and the app
+refuses the admin address unless Cloudflare Access signed the request, so a tunnel without a login can't expose it.
+
+Set up once (Cloudflare dashboard → Zero Trust):
+1. **Access → Applications → Add → Self-hosted**: domain `admin.triviabytroy.com`, policy *Allow* with the
+   e-mail addresses of the people who may use it. Copy the **Application Audience (AUD) tag**. Your team name is
+   under Settings → Custom pages (`<team>.cloudflareaccess.com`).
+2. **Networks → Tunnels → Create a tunnel** (cloudflared), name it `tbtgen`, choose macOS and run the
+   `brew install cloudflared` and `sudo cloudflared service install …` lines it shows on the TBTgen Mac. Add a
+   **public hostname**: `admin.triviabytroy.com` → `HTTP` → `127.0.0.1:8642`.
+3. Add to `tbtgen_config.json` on that Mac:
+   ```json
+   "remote": {"hostname": "admin.triviabytroy.com", "team": "<team>", "aud": "<AUD tag>", "port": 8642}
+   ```
+Start TBTgen as usual; Status shows **Remote access**. With remote access on, TBTgen always uses port 8642 and keeps
+the Mac from idle-sleeping while it runs (closing a laptop lid still sleeps it). Through the admin address, Quit,
+Open/Reveal on the Mac, Open spreadsheet (a file) and the Mac file pickers are refused; use Download in Files.
+
 ## Command line
 ```
 python3 build.py                         # every scheduled night that has a set -> out/

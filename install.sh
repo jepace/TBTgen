@@ -57,7 +57,7 @@ say "Installing Python packages…"
 # --- keys -> tbtgen_config.json (kept; only filled in where missing or when you type a new value) ------------------
 say "Keys (press Return to keep what's there or to skip)"
 SHEET_URL="$(ask 'Google Sheet web app URL (…/exec):')"
-SHEET_KEY="$(ask 'Google Sheet key (TBTgen → Set up generator access…):')"
+SHEET_KEY="$(ask 'Google Sheet key (Trivia By Troy menu → Set up generator access…):')"
 echo
 echo "Remote access (admin.triviabytroy.com). Skip if it isn't set up in Cloudflare yet."
 TEAM="$(ask 'Cloudflare Zero Trust team name (the part before .cloudflareaccess.com):')"

@@ -43,8 +43,8 @@ python3 -m pip install --user --break-system-packages python-pptx openpyxl pillo
 affects your account.) For the optional AI assistant also install `anthropic` and/or `google-genai` the same way.
 
 ## Connect to the Google Sheet (once)
-1. In the Trivia Bank sheet: Extensions → Apps Script, paste in `tbtgen_sheet.gs`, Save, reload the sheet.
-2. **TBTgen → Set up generator access…** shows a secret key and these steps:
+1. In the TBT Master Sheet: Extensions → Apps Script, paste in `tbtgen_sheet.gs`, Save, reload the sheet.
+2. **Trivia By Troy → Set up generator access…** shows a secret key and these steps:
    in the Apps Script editor, **Deploy → New deployment → Web app**, Execute as **Me**,
    Who has access **Anyone**, Deploy, copy the **Web app URL**.
 3. In the TBTgen folder (next to `build.py`), create `tbtgen_config.json` (ignored by Git; never commit it):
@@ -55,18 +55,16 @@ Now the app and `build.py` read the sheet live and save edits back to it. Withou
 is used; `--bank some.xlsx` forces a file.
 - **After `tbtgen_sheet.gs` changes**, paste in the new version and use Deploy → Manage deployments → edit →
   Version: **New version** (the URL stays the same). Until then the app's saves may be refused.
-- To cut off access: **TBTgen → Make a new generator key** (then update `tbtgen_config.json`).
+- To cut off access: **Trivia By Troy → Make a new generator key** (then update `tbtgen_config.json`).
 - The script copies the Trivia By Troy Schedule calendar to the Schedule tab, one row per night ("Venue - Host" →
-  venue, host); Troy then picks each night's set. **TBTgen → Daily calendar sync** (the menu shows ON or OFF) turns on a sync every
+  venue, host); Troy then picks each night's set. **Trivia By Troy → Daily calendar sync** (the menu shows ON or OFF) turns on a sync every
   morning for the next 14 days (Google asks once for permission to run on a timer); **Sync schedule from calendar
   now** runs it at once, **Pull a week from the calendar…** does a chosen week. Nights are matched by date + venue:
   a host change updates the row (and, if a set was already picked, the `calendar_status` column says so: the
   Nights tab shows it with an OK button to clear it); an event removed from the calendar marks the night
   `cancelled` (skipped by builds, still shown in the app; it comes back if the event does). The set is never changed.
-- **TBTgen → Set up website publishing…** makes the daily sync (and "Sync now") also send the next 14 days of the
-  calendar (date, times, venue, host; nothing else) to triviabytroy.com/api/schedule, which the website's events and
-  home pages show. It gives a key and the two Cloudflare Pages settings to add (KV binding `TBT_DATA`, secret
-  `PUBLISH_KEY`).
+- **Trivia By Troy → Refresh website now** makes triviabytroy.com re-read the sheet's Website tab. The daily sync and
+  "Sync schedule from calendar now" do this too.
 
 ## The app
 Double-click **TBTgen.command** (or run `python3 tbtgen_app.py`); your browser opens the app. Leave the Terminal
@@ -246,8 +244,8 @@ python3 build.py --ids                   # .xlsx only: fill in missing IDs
 
 ## Where things live
 - Code: github.com/jepace/TBTgen (private)
-- The question bank: the **Trivia Bank** Google Sheet in the Drive folder **TBTgen** (media in TBTgen/assets)
-- The schedule: the "Trivia By Troy Schedule" Google Calendar, pulled into the sheet with the TBTgen menu
+- The question bank: the **TBT Master Sheet** Google Sheet in the Drive folder **TBTgen** (media in TBTgen/assets)
+- The schedule: the "Trivia By Troy Schedule" Google Calendar, pulled into the sheet with its Trivia By Troy menu
 
 ## Security notes
 - The app only listens on this computer (127.0.0.1), checks every request carries the per-launch key, and refuses

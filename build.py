@@ -2,11 +2,11 @@
 """
 TBTgen: Trivia By Troy deck generator.
 
-Reads the Trivia Bank Google Sheet (or a trivia_bank.xlsx file) and builds one PowerPoint deck per
+Reads the TBT Master Sheet (Google Sheet) (or a trivia_bank.xlsx file) and builds one PowerPoint deck per
 scheduled venue-night that has a set assigned.
 
 The Google Sheet is used when tbtgen_config.json exists next to this file:
-  {"sheet_url": "<the TBTgen web app URL>", "token": "<the key shown by TBTgen > Set up generator access>"}
+  {"sheet_url": "<the TBTgen web app URL>", "token": "<the key shown by Trivia By Troy > Set up generator access>"}
 Otherwise trivia_bank.xlsx is used; --bank FILE.xlsx forces a file.
 
   python3 build.py                         # every night on the Schedule tab that has a set
@@ -158,7 +158,7 @@ def sheet_call(cfg, action, payload=None):
 
 
 SHEET_URL = None  # the Google Sheet's own address, when the web app reports it
-SCRIPT_VERSION = "2026-12-23 21:58"  # the tbtgen_sheet.gs this TBTgen expects (its SCRIPT_VERSION)
+SCRIPT_VERSION = "2026-12-23 22:41"  # the tbtgen_sheet.gs this TBTgen expects (its SCRIPT_VERSION)
 SHEET_SCRIPT = None    # the version the deployed script reports ("" = older than versioning)
 RESULTS_KEY = None     # the sheet's results-only key (see tbtgen_sheet.gs resultsKey_)
 
@@ -1199,7 +1199,7 @@ def main():
             sys.exit(f"Google Sheet: {e}")
         if a.ids:
             sys.exit("In the Google Sheet, IDs are assigned by the TBTgen script as you type "
-                     "(or TBTgen > Assign missing IDs).")
+                     "(or Trivia By Troy > Assign missing IDs).")
     else:
         bank_path = a.bank or str(ROOT / "trivia_bank.xlsx")
         if not a.bank:

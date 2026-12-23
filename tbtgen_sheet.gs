@@ -1,9 +1,9 @@
-// ===== TBTgen sheet script · VERSION 2026-12-23 21:58 · paste ALL of this file, replacing everything =====
+// ===== TBTgen sheet script · VERSION 2026-12-23 22:41 · paste ALL of this file, replacing everything =====
 /**
- * TBTgen helpers for the Trivia Bank Google Sheet.
+ * TBTgen helpers for the "TBT Master Sheet" Google Sheet.
  *
  * Install (once): in the sheet, Extensions -> Apps Script, replace everything with this file, Save.
- * Then reload the sheet. A "TBTgen" menu appears. The first time you use "Pull schedule from calendar",
+ * Then reload the sheet. A "Trivia By Troy" menu appears. The first time you use "Pull schedule from calendar",
  * Google asks you to allow the script to read your calendars; that's expected.
  *
  * 1) IDs
@@ -12,7 +12,7 @@
  *   ID cell is empty, and the next free ID (Q00047, C0011, ...) is written in column A immediately.
  * - Works for pasted blocks of rows too.
  * - IDs are plain values, not formulas, so sorting/moving rows never changes them.
- * - A "TBTgen" menu has "Assign missing IDs" to fill any gaps (e.g. rows added before installing this).
+ * - A "Trivia By Troy" menu has "Assign missing IDs" to fill any gaps (e.g. rows added before installing this).
  *
  * Don't delete question/category rows: mark them retired instead, so their IDs and history stay intact.
  *
@@ -28,7 +28,7 @@
  *   so you can add the venue; the next sync fills in its venue_id.
  *
  * 3) Generator access (lets build.py read this sheet and log Usage, with no Google Cloud setup)
- * - TBTgen > Set up generator access… creates a secret key and shows the steps:
+ * - Trivia By Troy > Set up generator access… creates a secret key and shows the steps:
  *   Deploy > New deployment > type "Web app", Execute as: Me, Who has access: Anyone > Deploy,
  *   then put the Web app URL and the key into tbtgen_config.json next to build.py.
  * - The web app only answers requests that carry the key. Anyone without the key gets an error.
@@ -43,7 +43,7 @@ const ID_RULES = {
 };
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('TBTgen')
+  SpreadsheetApp.getUi().createMenu('Trivia By Troy')
     .addItem('Sync schedule from calendar now', 'syncScheduleNow')
     .addItem('Pull a week from the calendar…', 'pullScheduleFromCalendar')
     .addItem(dailySyncLabel_(), 'toggleDailySync')
@@ -71,7 +71,7 @@ function assignAllMissingIds() {
     const sh = ss.getSheetByName(name);
     if (sh && sh.getLastRow() >= 2) total += fillIds_(sh, ID_RULES[name], 2, sh.getLastRow());
   });
-  ss.toast(total + ' ID(s) assigned', 'TBTgen');
+  ss.toast(total + ' ID(s) assigned', 'Trivia By Troy');
 }
 
 function fillIds_(sh, rule, first, last) {
@@ -645,7 +645,7 @@ function showKey_(key) {
 }
 
 // Bump when this script changes; TBTgen compares it with the version it expects (build.SCRIPT_VERSION).
-const SCRIPT_VERSION = '2026-12-23 21:58';
+const SCRIPT_VERSION = '2026-12-23 22:41';
 
 // A second, limited key that goes into the hosts' scorekeeper pages: it can only send a night's results
 // (submit_results), never read or change anything else. Made on first use; "Make a new generator key" doesn't

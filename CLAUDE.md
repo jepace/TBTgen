@@ -31,7 +31,7 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
 - The Apps Script is syntax-checked and its parsing was tested in Node, but it has not been run in Google yet.
 - Slide 2 is the host slide: "Tonight's host" + name, script font (Schedule tab `host` column).
   Deck file names include the host: "2026-11-23 101 Wine Press (James).pptx".
-- The live Google Sheet is "Trivia Bank" (id 1ssBfjj26jdF-gxIXVKcn7VzYJZqV6unsyLx0OXZVRMU) in Drive folder TBTgen.
+- The live Google Sheet is "TBT Master Sheet" (was "Trivia Bank"; its script menu is "Trivia By Troy", was "TBTgen"; id 1ssBfjj26jdF-gxIXVKcn7VzYJZqV6unsyLx0OXZVRMU) in Drive folder TBTgen.
   Keep its layout in sync with make_sample_bank.py when columns change. It still holds the sample
   questions/sets; Venues and Schedule there are real.
 - build.py reads the live Google Sheet through an Apps Script web app (doGet/doPost in tbtgen_sheet.gs,

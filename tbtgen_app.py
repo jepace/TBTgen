@@ -1830,7 +1830,7 @@ function renderNights(){const shown=sortRows("nights",S.nights.filter(n=>S.dayOn
     return `<tr class="${ok?"":"dim"}"><td class="c"><input type="checkbox" data-k="${n.date}:${esc(n.venue_id)}" ${ok&&n.sel!==false?"checked":""} ${ok?"":"disabled"}></td>
       <td>${n.day}</td><td class="hide-sm">${fmtDate(n.date)}</td><td>${md(n.venue)}${n.fit&&n.fit.audience.length?`<div>${gchips(n.fit.audience)}</div>`:""}</td><td>${md(n.host)}</td>
       <td>${tag}${cal}${n.fit&&n.fit.low&&n.fit.low.length?`<div class="small" style="color:var(--warn);margin-top:3px" title="Under a quarter of this set's tagged questions suit them">⚠ light on ${esc(n.fit.low.join(", "))}</div>`:""}</td></tr>`}).join("")
-    :`<tr><td colspan="6" class="empty">No nights on the schedule for these days. The sheet copies them from the calendar (TBTgen menu → Sync schedule from calendar now, or turn on the daily sync), then Reload data.</td></tr>`;
+    :`<tr><td colspan="6" class="empty">No nights on the schedule for these days. The sheet copies them from the calendar (Trivia By Troy menu → Sync schedule from calendar now, or turn on the daily sync), then Reload data.</td></tr>`;
   $$("#rows input").forEach(c=>c.onchange=()=>{const n=S.nights.find(x=>`${x.date}:${x.venue_id}`===c.dataset.k);if(n)n.sel=c.checked;countSel()});
   $$("#rows select.setpick").forEach(sel=>sel.onchange=async()=>{sel.disabled=true;
     const r=await edit({op:"upsert",tab:"Schedule",key:{date:sel.dataset.date,venue_id:sel.dataset.venue},values:{set_id:sel.value}});
@@ -2403,7 +2403,7 @@ const KNOWN_SETTINGS={
   results_sms:{label:"Text results to",type:"text",help:"Phone number for the scorekeeper's \"Text the results\" button (blank: pick in Messages)."},
   instagram:{label:"Instagram handle",type:"text",help:"Shown on the Upcoming Trivia Nights slide and the video's end card."},
   facebook:{label:"Facebook page",type:"text",help:"Shown on the Upcoming Trivia Nights slide and the video's end card."},
-  calendar_id:{label:"Google Calendar ID",type:"text",help:"Used by TBTgen → Pull schedule from calendar in the sheet. Ends in @group.calendar.google.com."}};
+  calendar_id:{label:"Google Calendar ID",type:"text",help:"Used by Trivia By Troy → Pull schedule from calendar in the sheet. Ends in @group.calendar.google.com."}};
 async function loadSettings(){const r=await get("/api/settings").catch(e=>({error:String(e)}));
   if(r.error){$("#stForm").innerHTML=`<div class="note bad">${esc(r.error)}</div>`;return}S.settings=r.settings;
   $("#stForm").innerHTML=r.settings.filter(st=>!st.key.startsWith("ai_")).map(st=>{const k=KNOWN_SETTINGS[st.key]||{label:st.key,type:"text",help:st.meaning};

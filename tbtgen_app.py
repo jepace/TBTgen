@@ -2403,7 +2403,7 @@ const KNOWN_SETTINGS={
   results_sms:{label:"Text results to",type:"text",help:"Phone number for the scorekeeper's \"Text the results\" button (blank: pick in Messages)."},
   instagram:{label:"Instagram handle",type:"text",help:"Shown on the Upcoming Trivia Nights slide and the video's end card."},
   facebook:{label:"Facebook page",type:"text",help:"Shown on the Upcoming Trivia Nights slide and the video's end card."},
-  calendar_id:{label:"Google Calendar ID",type:"text",help:"Used by Trivia By Troy → Pull schedule from calendar in the sheet. Ends in @group.calendar.google.com."}};
+  calendar_id:{label:"Google Calendar ID",type:"text",help:"The calendar that the sheet's Trivia By Troy menu copies the schedule from. Ends in @group.calendar.google.com."}};
 async function loadSettings(){const r=await get("/api/settings").catch(e=>({error:String(e)}));
   if(r.error){$("#stForm").innerHTML=`<div class="note bad">${esc(r.error)}</div>`;return}S.settings=r.settings;
   $("#stForm").innerHTML=r.settings.filter(st=>!st.key.startsWith("ai_")).map(st=>{const k=KNOWN_SETTINGS[st.key]||{label:st.key,type:"text",help:st.meaning};

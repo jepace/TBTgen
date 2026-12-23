@@ -59,7 +59,7 @@ is used; `--bank some.xlsx` forces a file.
 - The script copies the Trivia By Troy Schedule calendar to the Schedule tab, one row per night ("Venue - Host" →
   venue, host); Troy then picks each night's set. **Trivia By Troy → Daily calendar sync** (the menu shows ON or OFF) turns on a sync every
   morning for the next 14 days (Google asks once for permission to run on a timer); **Sync schedule from calendar
-  now** runs it at once, **Pull a week from the calendar…** does a chosen week. Nights are matched by date + venue:
+  now** runs it at once, **Copy a week from the calendar into the sheet…** does a chosen week. Nights are matched by date + venue:
   a host change updates the row (and, if a set was already picked, the `calendar_status` column says so: the
   Nights tab shows it with an OK button to clear it); an event removed from the calendar marks the night
   `cancelled` (skipped by builds, still shown in the app; it comes back if the event does). The set is never changed.
@@ -236,7 +236,7 @@ python3 build.py --ids                   # .xlsx only: fill in missing IDs
 - `bank_write.py`: saving to the sheet/xlsx. `ai.py`: the AI assistant.
 - `import_decks.py` + `keynote_read.py`: the old-deck importer.
 - `scores.py` (seasons, standings), `scorekeeper.py` (the offline score page), `pregame.py` (pregame deck, winners picture).
-- `tbtgen_sheet.gs`: the Google Sheet's Apps Script (menu, IDs, calendar pull, the web app the generator talks to).
+- `tbtgen_sheet.gs`: the Google Sheet's Apps Script (menu, IDs, calendar sync, the web app the generator talks to).
 - `trivia_bank.xlsx`: a sample bank (`make_sample_bank.py` rebuilds it); `make_sample_media.py` makes placeholder clips.
 - `keynote_finish.applescript`: Mac only, untested attempt to fix Keynote's auto-advance after importing a .pptx.
 - `assets/`: logos and pictures. `assets/media/` (songs, clips) is not in Git: copy it from Google Drive.
@@ -245,7 +245,7 @@ python3 build.py --ids                   # .xlsx only: fill in missing IDs
 ## Where things live
 - Code: github.com/jepace/TBTgen (private)
 - The question bank: the **TBT Master Sheet** Google Sheet in the Drive folder **TBTgen** (media in TBTgen/assets)
-- The schedule: the "Trivia By Troy Schedule" Google Calendar, pulled into the sheet with its Trivia By Troy menu
+- The schedule: the "Trivia By Troy Schedule" Google Calendar, copied into the sheet with its Trivia By Troy menu
 
 ## Security notes
 - The app only listens on this computer (127.0.0.1), checks every request carries the per-launch key, and refuses

@@ -58,7 +58,7 @@ sheet("Settings", ["key", "value", "meaning"], [
     ("instagram", "triviabytroy", ""),
     ("facebook", "Trivia By Troy", ""),
     ("calendar_id", "8c65afbf52eeb5b75e6502c813588834f034bd7b5f8933e6eb67709921e1c983@group.calendar.google.com",
-     "The 'Trivia By Troy Schedule' Google Calendar (used by Trivia By Troy > Pull schedule from calendar)"),
+     "The 'Trivia By Troy Schedule' Google Calendar (copied into the sheet by its Trivia By Troy menu)"),
     ("contact_email", "triviabytroy@gmail.com", "Shown on the pregame deck's contact slide"),
     ("pregame_seconds", 15, "Seconds each pregame slide shows (the pregame deck loops)"),
     ("results_sms", "", "Phone number the scorekeeper's 'Text the results' button sends to (blank: choose in Messages)"),

@@ -3,7 +3,7 @@
  * TBTgen helpers for the "TBT Master Sheet" Google Sheet.
  *
  * Install (once): in the sheet, Extensions -> Apps Script, replace everything with this file, Save.
- * Then reload the sheet. A "Trivia By Troy" menu appears. The first time you use "Pull schedule from calendar",
+ * Then reload the sheet. A "Trivia By Troy" menu appears. The first time you use one of its calendar items,
  * Google asks you to allow the script to read your calendars; that's expected.
  *
  * 1) IDs
@@ -21,7 +21,7 @@
  *   "Venue - Host" is one night: date, venue_id (matched on the Venues tab's calendar_name column), host,
  *   calendar_event. The set_id cell is left empty for Troy to choose and is never changed by the sync.
  * - "Daily calendar sync" (its menu label says ON or OFF) runs it every morning for the next 14 days (asks once for permission to run
- *   on a timer). "Sync schedule from calendar now" does the same at once; "Pull a week…" does a chosen week.
+ *   on a timer). "Sync schedule from calendar now" does the same at once; "Copy a week from the calendar…" does a chosen week.
  * - Nights are matched by date + venue: a changed host is updated (calendar_status notes it when a set was
  *   already picked), a removed event marks its row "cancelled" (not deleted; it comes back if the event does).
  * - Events whose venue isn't on the Venues tab are still added (venue_id left empty) and listed,
@@ -45,7 +45,7 @@ const ID_RULES = {
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Trivia By Troy')
     .addItem('Sync schedule from calendar now', 'syncScheduleNow')
-    .addItem('Pull a week from the calendar…', 'pullScheduleFromCalendar')
+    .addItem('Copy a week from the calendar into the sheet…', 'pullScheduleFromCalendar')
     .addItem(dailySyncLabel_(), 'toggleDailySync')
     .addItem('Refresh website now', 'refreshWebsiteNow')
     .addItem('Assign missing IDs', 'assignAllMissingIds')
@@ -115,13 +115,13 @@ function nextNumber_(sh, rule) {
 const SYNC_DAYS = 14;          // the daily sync looks this many days ahead
 const SYNC_HANDLER = 'syncScheduleDaily';
 
-/** Menu: pull one chosen week (e.g. further ahead than the daily sync looks). */
+/** Menu: copy one chosen week into the sheet (e.g. further ahead than the daily sync looks). */
 function pullScheduleFromCalendar() {
   const ui = SpreadsheetApp.getUi();
   const tz = SpreadsheetApp.getActive().getSpreadsheetTimeZone();
   const nextMon = mondayOf_(new Date(Date.now() + 7 * 864e5));
-  const resp = ui.prompt('Pull schedule from calendar',
-    'Any date in the week to pull (yyyy-mm-dd). Leave blank for the week of ' +
+  const resp = ui.prompt('Copy a week from the calendar into the sheet',
+    'Any date in the week to copy (yyyy-mm-dd). Leave blank for the week of ' +
     Utilities.formatDate(nextMon, tz, 'yyyy-MM-dd') + '.', ui.ButtonSet.OK_CANCEL);
   if (resp.getSelectedButton() !== ui.Button.OK) return;
   const typed = resp.getResponseText().trim();

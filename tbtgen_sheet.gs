@@ -1,4 +1,4 @@
-// ===== TBTgen sheet script · VERSION 2026-12-17 23:34 · paste ALL of this file, replacing everything =====
+// ===== TBTgen sheet script · VERSION 2026-12-23 02:10 · paste ALL of this file, replacing everything =====
 /**
  * TBTgen helpers for the Trivia Bank Google Sheet.
  *
@@ -135,12 +135,14 @@ function pullScheduleFromCalendar() {
 /** Menu: sync the next SYNC_DAYS days now. */
 function syncScheduleNow() {
   const ui = SpreadsheetApp.getUi();
-  try { ui.alert(syncSummary_(syncNextDays_()) + publishNote_()); } catch (err) { ui.alert(String(err && err.message || err)); }
+  try { const r = syncNextDays_(); let v = ''; try { v = venuesSummary_(syncVenues_()); } catch (e) { v = '\n\nVenues: ' + (e && e.message || e); }
+        ui.alert(syncSummary_(r) + v + publishNote_()); } catch (err) { ui.alert(String(err && err.message || err)); }
 }
 
 /** Time-driven trigger (installed by toggleDailySync). Google e-mails the sheet owner if it fails. */
 function syncScheduleDaily() {
   syncNextDays_();
+  syncVenues_();
   const r = publishSchedule_();
   if (r && !r.ok) throw new Error('Schedule synced, but the website refused it: ' + r.error);
 }
@@ -157,7 +159,7 @@ function toggleDailySync() {
   ScriptApp.newTrigger(SYNC_HANDLER).timeBased().everyDays(1).atHour(5).create();
   let msg = 'Daily calendar sync is now ON: every morning (around 5 am) the next ' + SYNC_DAYS +
             ' days of the calendar are copied to the Schedule tab.';
-  try { msg += '\n\nFirst run:\n' + syncSummary_(syncNextDays_()) + publishNote_(); } catch (err) { msg += '\n\n' + (err && err.message || err); }
+  try { msg += '\n\nFirst run:\n' + syncSummary_(syncNextDays_()) + venuesSummary_(syncVenues_()) + publishNote_(); } catch (err) { msg += '\n\n' + (err && err.message || err); }
   ui.alert(msg);
 }
 
@@ -292,6 +294,188 @@ function syncSchedule_(start, end) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// ---------------------------------------------------------------- venues learned from the calendar
+
+const VENUE_PAST_DAYS = 120;     // look this far back ...
+const VENUE_AHEAD_DAYS = 90;     // ... and ahead when working out each venue's night, times and frequency
+const VENUE_MIN_EVENTS = 3;      // fewer events than this: a one-off, not a venue
+const VENUE_SKIP = /private|holiday|party|closed|no trivia|meeting/i;
+const VENUE_COLS = ['address', 'lat', 'lng', 'start_time', 'end_time', 'frequency', 'web_page', 'web_blurb',
+                    'override_start', 'override_end', 'override_frequency', 'next_night'];
+const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+/**
+ * Night, times and frequency from a venue's events [{date: 'yyyy-mm-dd', start: 'HH:mm', end: 'HH:mm'}], sorted.
+ * Uses the latest 6 so a change (weekly -> monthly) shows soon. null when there are too few to tell.
+ */
+function learnVenue_(events) {
+  if (!events || events.length < VENUE_MIN_EVENTS) return null;
+  const recent = events.slice(-6);
+  const mode = arr => {
+    const c = {};
+    let best = null;
+    arr.forEach(x => { c[x] = (c[x] || 0) + 1; if (best === null || c[x] > c[best]) best = x; });
+    return best;
+  };
+  const dt = s => new Date(s + 'T12:00:00Z');
+  const dow = mode(recent.map(e => dt(e.date).getUTCDay()));
+  const gaps = [];
+  for (let i = 1; i < recent.length; i++) gaps.push(Math.round((dt(recent[i].date) - dt(recent[i - 1].date)) / 864e5));
+  gaps.sort((a, b) => a - b);
+  const g = gaps[Math.floor(gaps.length / 2)];
+  const day = DAY_NAMES[dow];
+  let frequency;
+  if (gaps[gaps.length - 1] > 2 * g + 1) frequency = 'Occasional ' + day + 's';   // no steady rhythm
+  else if (g <= 8) frequency = 'Weekly';
+  else if (g >= 13 && g <= 15) frequency = 'Every other ' + day;
+  else if (g >= 26 && g <= 36) {
+    // only the monthly run at the end (a venue that went from weekly to monthly)
+    let k = recent.length - 1;
+    while (k > 0) { const d = Math.round((dt(recent[k].date) - dt(recent[k - 1].date)) / 864e5); if (d < 26 || d > 36) break; k--; }
+    const run = recent.slice(k);
+    const nth = run.map(e => Math.ceil(dt(e.date).getUTCDate() / 7));
+    const last = run.every(e => { const d = dt(e.date); d.setUTCDate(d.getUTCDate() + 7); return d.getUTCMonth() !== dt(e.date).getUTCMonth(); });
+    const ord = ['', '1st', '2nd', '3rd', '4th', '5th'];
+    if (nth.every(n => n === nth[0]) && nth[0] <= 4) frequency = ord[nth[0]] + ' ' + day + 's';
+    else if (last) frequency = 'Last ' + day + 's';
+    else frequency = 'Monthly';
+  } else frequency = 'Occasional ' + day + 's';
+  return { night: day.slice(0, 3), start: mode(recent.map(e => e.start)), end: mode(recent.map(e => e.end)), frequency };
+}
+
+function slug_(s) {
+  return String(s).toLowerCase().replace(/[’']/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'venue';
+}
+
+/**
+ * Keep the Venues tab in step with the calendar (run by the daily sync and "Sync now"):
+ *  - start_time / end_time / frequency / next_night are worked out from the calendar for every venue
+ *    (override_start / override_end / override_frequency win on the website when filled in);
+ *  - a venue that appears in the calendar at least VENUE_MIN_EVENTS times and isn't on the tab gets a row
+ *    (active Y, address from the event's location); private events and one-offs are left out;
+ *  - venues with an address (or a calendar location) but no map position are looked up with Google Maps (lat/lng).
+ * Never touches venue_id, name, logo, active, audience or the scores columns of existing rows.
+ */
+function syncVenues_() {
+  const ss = SpreadsheetApp.getActive();
+  const tz = ss.getSpreadsheetTimeZone();
+  const cal = CalendarApp.getCalendarById(settingValue_(ss, 'calendar_id'));
+  if (!cal) throw new Error('Could not open the calendar in Settings (calendar_id).');
+  const now = new Date();
+  const today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+  const fmt = (d, f) => Utilities.formatDate(d, tz, f);
+  const byVenue = {};
+  cal.getEvents(new Date(now.getTime() - VENUE_PAST_DAYS * 864e5), new Date(now.getTime() + VENUE_AHEAD_DAYS * 864e5))
+    .forEach(ev => {
+      if (ev.isAllDayEvent()) return;
+      const name = String(ev.getTitle()).trim().split(/\s+[-–—]\s+/)[0].trim();
+      if (!name) return;
+      const k = norm_(name);
+      const g = byVenue[k] || (byVenue[k] = { name, locations: {}, events: [] });
+      const loc = String(ev.getLocation() || '').trim();
+      if (loc) g.locations[loc] = (g.locations[loc] || 0) + 1;
+      g.events.push({ date: fmt(ev.getStartTime(), 'yyyy-MM-dd'), start: fmt(ev.getStartTime(), 'HH:mm'), end: fmt(ev.getEndTime(), 'HH:mm') });
+    });
+  Object.keys(byVenue).forEach(k => byVenue[k].events.sort((a, b) => a.date.localeCompare(b.date)));
+
+  const lock = LockService.getDocumentLock();
+  lock.waitLock(30000);
+  try {
+    const sh = ss.getSheetByName('Venues');
+    let hdr = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(h => String(h).trim());
+    const missing = VENUE_COLS.filter(c => hdr.indexOf(c) < 0);
+    if (missing.length) {
+      if (sh.getMaxColumns() < hdr.length + missing.length) sh.insertColumnsAfter(sh.getMaxColumns(), hdr.length + missing.length - sh.getMaxColumns());
+      sh.getRange(1, hdr.length + 1, 1, missing.length).setValues([missing]);
+      hdr = hdr.concat(missing);
+    }
+    const col = n => hdr.indexOf(n);
+    const last = lastDataRow_(sh);
+    const vals = last >= 2 ? sh.getRange(2, 1, last - 1, hdr.length).getValues() : [];
+    const out = { updated: 0, added: [], located: [] };
+    const seen = {}, ids = {};
+    const learned = g => {
+      const l = learnVenue_(g.events);
+      const next = g.events.find(e => e.date >= today);
+      return { l, next: next ? next.date : '' };
+    };
+    vals.forEach(r => {
+      ids[String(r[col('venue_id')]).trim()] = true;
+      const cn = norm_(r[col('calendar_name')]);
+      if (!cn || isYes_(r[col('deleted')] || '')) return;
+      seen[cn] = true;
+      const g = byVenue[cn];
+      const info = g ? learned(g) : { l: null, next: '' };
+      const before = JSON.stringify(r);
+      r[col('next_night')] = info.next;
+      if (info.l) {
+        r[col('start_time')] = info.l.start;
+        r[col('end_time')] = info.l.end;
+        r[col('frequency')] = info.l.frequency;
+        if (col('night') >= 0 && !String(r[col('night')]).trim()) r[col('night')] = info.l.night;
+      }
+      if (g && !String(r[col('address')]).trim()) {
+        const loc = Object.keys(g.locations).sort((a, b) => g.locations[b] - g.locations[a])[0];
+        if (loc) r[col('address')] = loc;
+      }
+      if (JSON.stringify(r) !== before) out.updated++;
+    });
+
+    const added = [];
+    Object.keys(byVenue).forEach(k => {
+      const g = byVenue[k];
+      if (seen[k] || VENUE_SKIP.test(g.name)) return;
+      const info = learned(g);
+      if (!info.l || !info.next) return;   // a one-off, or nothing coming up
+      let id = slug_(g.name), n = 2;
+      while (ids[id]) id = slug_(g.name) + '_' + n++;
+      ids[id] = true;
+      const loc = Object.keys(g.locations).sort((a, b) => g.locations[b] - g.locations[a])[0] || '';
+      const r = new Array(hdr.length).fill('');
+      const put = (c, v) => { if (col(c) >= 0) r[col(c)] = v; };
+      put('venue_id', id); put('name', loc && !/\d/.test(loc) ? loc : g.name); put('night', info.l.night);
+      put('active', 'Y'); put('calendar_name', g.name); put('address', loc);
+      put('start_time', info.l.start); put('end_time', info.l.end); put('frequency', info.l.frequency);
+      put('next_night', info.next);
+      added.push(r);
+      out.added.push(g.name + ' (' + info.l.frequency + ')');
+    });
+    const rows = vals.concat(added);
+
+    // map positions for venues that have an address (or a place name) but no lat/lng
+    rows.forEach(r => {
+      if (String(r[col('lat')]).trim() || !/^y/i.test(String(r[col('active')]))) return;
+      const q = String(r[col('address')]).trim();   // typed in, or the calendar event's location
+      if (!q) return;
+      try {
+        const res = Maps.newGeocoder().setRegion('us').geocode(q + (/\b(ca|california)\b/i.test(q) ? '' : ', California'));
+        const hit = res && res.status === 'OK' && res.results[0];
+        if (!hit) return;
+        r[col('lat')] = Math.round(hit.geometry.location.lat * 1e6) / 1e6;
+        r[col('lng')] = Math.round(hit.geometry.location.lng * 1e6) / 1e6;
+        if (!/\d/.test(String(r[col('address')]))) r[col('address')] = hit.formatted_address.replace(/, USA$/, '');
+        out.located.push(String(r[col('venue_id')]));
+      } catch (err) { /* geocoder quota or no match: try again tomorrow */ }
+    });
+
+    if (rows.length) {
+      sh.getRange(2, 1, rows.length, hdr.length).setValues(rows.map(r => r.map(v => (typeof v === 'string' && /^=/.test(v) ? "'" + v : v))));
+      if (col('start_time') >= 0) sh.getRange(2, col('start_time') + 1, rows.length, 2).setNumberFormat('@');
+    }
+    return out;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function venuesSummary_(r) {
+  if (!r) return '';
+  let msg = '\n\nVenues: ' + r.updated + ' updated from the calendar.';
+  if (r.added.length) msg += '\nNew venues added to the Venues tab (check name and address):\n' + r.added.join('\n');
+  if (r.located.length) msg += '\nPlaced on the map: ' + r.located.join(', ');
+  return msg;
 }
 
 // ---------------------------------------------------------------- website (triviabytroy.com /api/schedule)
@@ -467,7 +651,7 @@ function showKey_(key) {
 }
 
 // Bump when this script changes; TBTgen compares it with the version it expects (build.SCRIPT_VERSION).
-const SCRIPT_VERSION = '2026-12-17 23:34';
+const SCRIPT_VERSION = '2026-12-23 02:10';
 
 // A second, limited key that goes into the hosts' scorekeeper pages: it can only send a night's results
 // (submit_results), never read or change anything else. Made on first use; "Make a new generator key" doesn't

@@ -66,7 +66,10 @@ sheet("Settings", ["key", "value", "meaning"], [
 
 # ---------------------------------------------------------------- Venues
 sheet("Venues", ["venue_id", "name", "logo", "region", "night", "upcoming_nights", "active", "calendar_name", "audience",
-                 "team_max", "size_penalty", "penalty_per"], [
+                 "team_max", "size_penalty", "penalty_per", "deleted",
+                 # website (triviabytroy.com): filled by the sheet script's daily calendar sync; override_* win
+                 "address", "lat", "lng", "start_time", "end_time", "frequency", "web_page", "web_blurb",
+                 "override_start", "override_end", "override_frequency", "next_night"], [
     ("wine_press", "101 Wine Press", "venues/101_wine_press.jpg", "North", "Wed",
      "November 25th No Trivia - Happy Thanksgiving!\nDecember 2nd\nDecember 9th", "Y", "101 Wine Press", "Gen X, Millennial",
      6, 1, "game"),

@@ -1,4 +1,4 @@
-// ===== TBTgen sheet script · VERSION 2026-12-23 23:02 · paste ALL of this file, replacing everything =====
+// ===== TBTgen sheet script · VERSION 2026-12-23 23:04 · paste ALL of this file, replacing everything =====
 /**
  * TBTgen helpers for the "TBT Master Sheet" Google Sheet.
  *
@@ -339,6 +339,7 @@ const VENUE_MIN_EVENTS = 3;      // fewer events than this: a one-off, not a ven
 const VENUE_SKIP = /private|holiday|party|closed|no trivia|meeting/i;
 const VENUE_COLS = ['address', 'lat', 'lng', 'start_time', 'end_time', 'frequency', 'web_page', 'web_blurb',
                     'override_start', 'override_end', 'override_frequency', 'next_night', 'upcoming_dates'];
+const VENUE_DATES_DAYS = 150;     // upcoming_dates looks further ahead: three nights of a monthly venue
 const VENUE_DATES = 8;           // how many coming nights to list in upcoming_dates (the decks' "Upcoming Trivia Nights")
 const NOT_A_NIGHT = /no trivia|cancel|closed/i;   // events that say there is no game
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -404,17 +405,20 @@ function syncVenues_() {
   const today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
   const fmt = (d, f) => Utilities.formatDate(d, tz, f);
   const byVenue = {};
-  cal.getEvents(new Date(now.getTime() - VENUE_PAST_DAYS * 864e5), new Date(now.getTime() + VENUE_AHEAD_DAYS * 864e5))
+  const learnUntil = now.getTime() + VENUE_AHEAD_DAYS * 864e5;
+  cal.getEvents(new Date(now.getTime() - VENUE_PAST_DAYS * 864e5), new Date(now.getTime() + VENUE_DATES_DAYS * 864e5))
     .forEach(ev => {
       if (ev.isAllDayEvent()) return;
       const name = String(ev.getTitle()).trim().split(/\s+[-–—]\s+/)[0].trim();
       if (!name) return;
       const k = norm_(name);
-      const g = byVenue[k] || (byVenue[k] = { name, locations: {}, events: [] });
+      const g = byVenue[k] || (byVenue[k] = { name, locations: {}, events: [], dates: [] });
       const loc = String(ev.getLocation() || '').trim();
       if (loc) g.locations[loc] = (g.locations[loc] || 0) + 1;
-      g.events.push({ date: fmt(ev.getStartTime(), 'yyyy-MM-dd'), start: fmt(ev.getStartTime(), 'HH:mm'), end: fmt(ev.getEndTime(), 'HH:mm'),
-                      off: NOT_A_NIGHT.test(ev.getTitle()) });
+      const date = fmt(ev.getStartTime(), 'yyyy-MM-dd');
+      if (date >= today && !NOT_A_NIGHT.test(ev.getTitle()) && g.dates.indexOf(date) < 0) g.dates.push(date);
+      if (ev.getStartTime().getTime() > learnUntil) return;   // too far ahead to learn the venue's rhythm from
+      g.events.push({ date, start: fmt(ev.getStartTime(), 'HH:mm'), end: fmt(ev.getEndTime(), 'HH:mm') });
     });
   Object.keys(byVenue).forEach(k => byVenue[k].events.sort((a, b) => a.date.localeCompare(b.date)));
 
@@ -437,9 +441,7 @@ function syncVenues_() {
     const learned = g => {
       const l = learnVenue_(g.events);
       const next = g.events.find(e => e.date >= today);
-      const dates = g.events.filter(e => e.date >= today && !e.off).map(e => e.date)
-        .filter((d, i, a) => a.indexOf(d) === i).slice(0, VENUE_DATES);
-      return { l, next: next ? next.date : '', dates: dates.join(', ') };
+      return { l, next: next ? next.date : '', dates: g.dates.sort().slice(0, VENUE_DATES).join(', ') };
     };
     vals.forEach(r => {
       ids[String(r[col('venue_id')]).trim()] = true;
@@ -652,7 +654,7 @@ function showKey_(key) {
 }
 
 // Bump when this script changes; TBTgen compares it with the version it expects (build.SCRIPT_VERSION).
-const SCRIPT_VERSION = '2026-12-23 23:02';
+const SCRIPT_VERSION = '2026-12-23 23:04';
 
 // A second, limited key that goes into the hosts' scorekeeper pages: it can only send a night's results
 // (submit_results), never read or change anything else. Made on first use; "Make a new generator key" doesn't

@@ -104,7 +104,7 @@ New rows get IDs automatically (Google Sheets: as you type; .xlsx: on every buil
 | **CategoryQuestions** | category_id, position 1–5, question_id. A question can be in any number of categories |
 | **Sets** | set_id, round 1–3, slot 1–3, category_id, bonus (exactly one `Y`), tiebreaker_id (the set's tiebreaker group) |
 | **Tiebreakers** | tiebreaker_id (a group, e.g. `T001`), order, question, answer. A set picks one group; a group can be reused |
-| **Venues** | venue_id, name, logo, region, night, upcoming_nights, active, calendar_name (as written in calendar events), audience. `upcoming_nights` is optional: the "Upcoming Trivia Nights" slide lists the next 5 nights by itself (Schedule tab + `upcoming_dates`, which the calendar sync fills), and text typed in `upcoming_nights` is shown instead |
+| **Venues** | venue_id, name, logo, region, night, upcoming_nights, active, calendar_name (as written in calendar events), audience. `upcoming_nights` is optional: the "Upcoming Trivia Nights" slide lists the next 3 nights by itself (Schedule tab + `upcoming_dates`, which the calendar sync fills), and text typed in `upcoming_nights` is shown instead |
 | **Schedule** | date, venue_id, set_id, host, calendar_event, calendar_status (written by the calendar sync). Nights without a set, or cancelled, are skipped |
 | **Usage** | which venue heard which question, in which category, when (written by "Log as played" / `--record`) |
 | **Settings** | default_seconds, media_extra_seconds, repeat_lookback_days, calendar_id, AI settings, … |

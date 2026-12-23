@@ -1,4 +1,4 @@
-// ===== TBTgen sheet script · VERSION 2026-12-23 21:36 · paste ALL of this file, replacing everything =====
+// ===== TBTgen sheet script · VERSION 2026-12-23 21:58 · paste ALL of this file, replacing everything =====
 /**
  * TBTgen helpers for the Trivia Bank Google Sheet.
  *
@@ -20,7 +20,7 @@
  * - The calendar named by the `calendar_id` row on the Settings tab is copied to the Schedule tab. Each event
  *   "Venue - Host" is one night: date, venue_id (matched on the Venues tab's calendar_name column), host,
  *   calendar_event. The set_id cell is left empty for Troy to choose and is never changed by the sync.
- * - "Daily calendar sync on/off…" runs it every morning for the next 14 days (asks once for permission to run
+ * - "Daily calendar sync" (its menu label says ON or OFF) runs it every morning for the next 14 days (asks once for permission to run
  *   on a timer). "Sync schedule from calendar now" does the same at once; "Pull a week…" does a chosen week.
  * - Nights are matched by date + venue: a changed host is updated (calendar_status notes it when a set was
  *   already picked), a removed event marks its row "cancelled" (not deleted; it comes back if the event does).
@@ -46,7 +46,7 @@ function onOpen() {
   SpreadsheetApp.getUi().createMenu('TBTgen')
     .addItem('Sync schedule from calendar now', 'syncScheduleNow')
     .addItem('Pull a week from the calendar…', 'pullScheduleFromCalendar')
-    .addItem('Daily calendar sync on/off…', 'toggleDailySync')
+    .addItem(dailySyncLabel_(), 'toggleDailySync')
     .addItem('Refresh website now', 'refreshWebsiteNow')
     .addItem('Assign missing IDs', 'assignAllMissingIds')
     .addSeparator()
@@ -146,18 +146,54 @@ function syncScheduleDaily() {
   refreshWebsite_(true);   // failures are fine: the site re-reads the sheet daily anyway
 }
 
-/** Menu: turn the daily sync on or off. */
+// The daily sync's state is also kept in a document property, because the menu is built by onOpen, which can't
+// look at triggers. Triggers belong to the Google account that made them, so the property says whose it is.
+const SYNC_STATE_PROP = 'TBTGEN_DAILY_SYNC';   // "on|<account>" or "off"
+
+function dailySyncLabel_() {
+  let st = '';
+  try { st = PropertiesService.getDocumentProperties().getProperty(SYNC_STATE_PROP) || ''; } catch (_) {}
+  if (/^on/.test(st)) return 'Daily calendar sync: ON  (choose to turn off…)';
+  if (st === 'off') return 'Daily calendar sync: OFF  (choose to turn on…)';
+  return 'Daily calendar sync: check / turn on or off…';
+}
+
+function setSyncState_(on) {
+  let who = '';
+  try { who = Session.getEffectiveUser().getEmail(); } catch (_) {}
+  PropertiesService.getDocumentProperties().setProperty(SYNC_STATE_PROP, on ? 'on|' + who : 'off');
+  onOpen();   // rebuild the menu so its label shows the new state
+}
+
+/** Menu: shows whether the daily sync is on, and asks before turning it on or off. */
 function toggleDailySync() {
   const ui = SpreadsheetApp.getUi();
   const mine = ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === SYNC_HANDLER);
+  const st = PropertiesService.getDocumentProperties().getProperty(SYNC_STATE_PROP) || '';
+  let me = '';
+  try { me = Session.getEffectiveUser().getEmail(); } catch (_) {}
+  const owner = /^on\|/.test(st) ? st.slice(3) : '';
   if (mine.length) {
+    if (ui.alert('Daily calendar sync is ON',
+        'It runs every morning around 5 am under your account' + (me ? ' (' + me + ')' : '') + '.\n\nTurn it OFF?',
+        ui.ButtonSet.YES_NO) !== ui.Button.YES) { setSyncState_(true); return; }
     mine.forEach(t => ScriptApp.deleteTrigger(t));
-    ui.alert('Daily calendar sync is now OFF.\n\nUse "Sync schedule from calendar now" or this menu item to turn it back on.');
+    setSyncState_(false);
+    ui.alert('Daily calendar sync is now OFF.');
+    return;
+  }
+  const elsewhere = owner && owner !== me;
+  if (ui.alert('Daily calendar sync is OFF' + (elsewhere ? ' for you' : ''),
+      (elsewhere ? 'It was last turned on by ' + owner + ', so it may already be running under that account. ' +
+                   'Turning it on here too would run it twice (harmless, just double work).\n\n' : '') +
+      'Turn it ON? Every morning around 5 am the next ' + SYNC_DAYS + ' days of the calendar are copied to the ' +
+      'Schedule tab, venues are updated and the website is refreshed.', ui.ButtonSet.YES_NO) !== ui.Button.YES) {
+    if (!elsewhere) setSyncState_(false);
     return;
   }
   ScriptApp.newTrigger(SYNC_HANDLER).timeBased().everyDays(1).atHour(5).create();
-  let msg = 'Daily calendar sync is now ON: every morning (around 5 am) the next ' + SYNC_DAYS +
-            ' days of the calendar are copied to the Schedule tab.';
+  setSyncState_(true);
+  let msg = 'Daily calendar sync is now ON.';
   try { msg += '\n\nFirst run:\n' + syncSummary_(syncNextDays_()) + venuesSummary_(syncVenues_()) + publishNote_(); } catch (err) { msg += '\n\n' + (err && err.message || err); }
   ui.alert(msg);
 }
@@ -609,7 +645,7 @@ function showKey_(key) {
 }
 
 // Bump when this script changes; TBTgen compares it with the version it expects (build.SCRIPT_VERSION).
-const SCRIPT_VERSION = '2026-12-23 21:36';
+const SCRIPT_VERSION = '2026-12-23 21:58';
 
 // A second, limited key that goes into the hosts' scorekeeper pages: it can only send a night's results
 // (submit_results), never read or change anything else. Made on first use; "Make a new generator key" doesn't

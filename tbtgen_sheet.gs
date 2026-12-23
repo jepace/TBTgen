@@ -28,7 +28,7 @@
  *   so you can add the venue; the next sync fills in its venue_id.
  *
  * 3) Generator access (lets build.py read this sheet and log Usage, with no Google Cloud setup)
- * - Trivia By Troy > Set up generator access… creates a secret key and shows the steps:
+ * - Trivia By Troy > Setup > Set up generator access… creates a secret key and shows the steps:
  *   Deploy > New deployment > type "Web app", Execute as: Me, Who has access: Anyone > Deploy,
  *   then put the Web app URL and the key into tbtgen_config.json next to build.py.
  * - The web app only answers requests that carry the key. Anyone without the key gets an error.
@@ -43,15 +43,20 @@ const ID_RULES = {
 };
 
 function onOpen() {
-  SpreadsheetApp.getUi().createMenu('Trivia By Troy')
+  const ui = SpreadsheetApp.getUi();
+  ui.createMenu('Trivia By Troy')
+    // calendar -> Schedule and Venues tabs
     .addItem('Sync schedule from calendar now', 'syncScheduleNow')
     .addItem('Copy a week from the calendar into the sheet…', 'pullScheduleFromCalendar')
     .addItem(dailySyncLabel_(), 'toggleDailySync')
+    .addSeparator()
     .addItem('Refresh website now', 'refreshWebsiteNow')
+    .addSeparator()
     .addItem('Assign missing IDs', 'assignAllMissingIds')
     .addSeparator()
-    .addItem('Set up generator access…', 'setupGeneratorAccess')
-    .addItem('Make a new generator key', 'newGeneratorKey')
+    .addSubMenu(ui.createMenu('Setup')
+      .addItem('Set up generator access…', 'setupGeneratorAccess')
+      .addItem('Make a new generator key', 'newGeneratorKey'))
     .addToUi();
 }
 

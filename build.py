@@ -6,7 +6,7 @@ Reads the TBT Master Sheet (Google Sheet) (or a trivia_bank.xlsx file) and build
 scheduled venue-night that has a set assigned.
 
 The Google Sheet is used when tbtgen_config.json exists next to this file:
-  {"sheet_url": "<the TBTgen web app URL>", "token": "<the key shown by Trivia By Troy > Set up generator access>"}
+  {"sheet_url": "<the TBTgen web app URL>", "token": "<the key shown by Trivia By Troy > Setup > Set up generator access>"}
 Otherwise trivia_bank.xlsx is used; --bank FILE.xlsx forces a file.
 
   python3 build.py                         # every night on the Schedule tab that has a set

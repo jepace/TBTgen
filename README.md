@@ -44,7 +44,7 @@ affects your account.) For the optional AI assistant also install `anthropic` an
 
 ## Connect to the Google Sheet (once)
 1. In the TBT Master Sheet: Extensions → Apps Script, paste in `tbtgen_sheet.gs`, Save, reload the sheet.
-2. **Trivia By Troy → Set up generator access…** shows a secret key and these steps:
+2. **Trivia By Troy → Setup → Set up generator access…** shows a secret key and these steps:
    in the Apps Script editor, **Deploy → New deployment → Web app**, Execute as **Me**,
    Who has access **Anyone**, Deploy, copy the **Web app URL**.
 3. In the TBTgen folder (next to `build.py`), create `tbtgen_config.json` (ignored by Git; never commit it):
@@ -55,7 +55,7 @@ Now the app and `build.py` read the sheet live and save edits back to it. Withou
 is used; `--bank some.xlsx` forces a file.
 - **After `tbtgen_sheet.gs` changes**, paste in the new version and use Deploy → Manage deployments → edit →
   Version: **New version** (the URL stays the same). Until then the app's saves may be refused.
-- To cut off access: **Trivia By Troy → Make a new generator key** (then update `tbtgen_config.json`).
+- To cut off access: **Trivia By Troy → Setup → Make a new generator key** (then update `tbtgen_config.json`).
 - The script copies the Trivia By Troy Schedule calendar to the Schedule tab, one row per night ("Venue - Host" →
   venue, host); Troy then picks each night's set. **Trivia By Troy → Daily calendar sync** (the menu shows ON or OFF) turns on a sync every
   morning for the next 14 days (Google asks once for permission to run on a timer); **Sync schedule from calendar

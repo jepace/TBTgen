@@ -1,4 +1,4 @@
-// ===== TBTgen sheet script · VERSION 2026-12-23 23:04 · paste ALL of this file, replacing everything =====
+// ===== TBTgen sheet script · VERSION 2026-12-23 23:13 · paste ALL of this file, replacing everything =====
 /**
  * TBTgen helpers for the "TBT Master Sheet" Google Sheet.
  *
@@ -394,7 +394,7 @@ function slug_(s) {
 
 /**
  * Keep the Venues tab in step with the calendar (run by the daily sync and "Sync now"):
- *  - start_time / end_time / frequency / next_night / upcoming_dates are worked out from the calendar for every venue
+ *  - night / start_time / end_time / frequency / next_night / upcoming_dates are worked out from the calendar for every venue
  *    (override_start / override_end / override_frequency win on the website when filled in);
  *  - a venue that appears in the calendar at least VENUE_MIN_EVENTS times and isn't on the tab gets a row
  *    (active Y, address from the event's location); private events and one-offs are left out;
@@ -462,7 +462,7 @@ function syncVenues_() {
         r[col('start_time')] = info.l.start;
         r[col('end_time')] = info.l.end;
         r[col('frequency')] = info.l.frequency;
-        if (col('night') >= 0 && !String(r[col('night')]).trim()) r[col('night')] = info.l.night;
+        if (col('night') >= 0) r[col('night')] = info.l.night;   // follows the calendar when a venue changes nights
       }
       if (g && !String(r[col('address')]).trim()) {
         const loc = Object.keys(g.locations).sort((a, b) => g.locations[b] - g.locations[a])[0];
@@ -659,7 +659,7 @@ function showKey_(key) {
 }
 
 // Bump when this script changes; TBTgen compares it with the version it expects (build.SCRIPT_VERSION).
-const SCRIPT_VERSION = '2026-12-23 23:04';
+const SCRIPT_VERSION = '2026-12-23 23:13';
 
 // A second, limited key that goes into the hosts' scorekeeper pages: it can only send a night's results
 // (submit_results), never read or change anything else. Made on first use; "Make a new generator key" doesn't

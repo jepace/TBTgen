@@ -171,3 +171,6 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
 - Upcoming Trivia Nights slide (game deck + pregame): build.upcoming_text() = typed Venues.upcoming_nights (override) else the next 3
   nights after the deck's date from Schedule + Venues.upcoming_dates (gs syncVenues_ writes the next 8 calendar dates within 150 days, text column;
   the sync window stays 14 days so the website doesn't change) minus cancelled, else usual night + "Next dates coming soon!".
+- Sheet tidy-up (2026-12-23): syncVenues_ also overwrites Venues.night. Live sheet: columns the sync overwrites (night, start_time, end_time,
+  frequency, next_night, upcoming_dates) are shaded grey, address/lat/lng (filled only when blank) light blue, with header cell notes; header
+  text must stay as is (matched by name). Venues.region = town, used for the back-to-back-nights warning, not a copy of the address.

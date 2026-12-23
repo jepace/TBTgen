@@ -2363,8 +2363,8 @@ async function editVenue(v){const isNew=!v;v=v||{active:true,night:""};let idTou
     <label>Calendar name</label><div><input type="text" data-f="calendar_name" value="${esc(v.calendar_name)}" placeholder="e.g. Pop's">
       <div class="hint">Exactly how the venue starts its calendar events: “<b>${esc(v.calendar_name||"Pop's")}</b> - Host”</div></div>
     <label>Logo</label><div data-asset="vlogo"></div>
-    <label>Night</label><div><select data-f="night"><option value="">—</option>${days.map(x=>`<option${String(v.night).slice(0,3).toLowerCase()===x.toLowerCase()?" selected":""}>${x}</option>`).join("")}</select></div>
-    <label>Region</label><div><input type="text" data-f="region" value="${esc(v.region)}" placeholder="e.g. North (optional)">
+    <label>Night</label><div><select data-f="night"><option value="">—</option>${days.map(x=>`<option${String(v.night).slice(0,3).toLowerCase()===x.toLowerCase()?" selected":""}>${x}</option>`).join("")}</select><div class="hint">The calendar sync keeps this up to date once the venue has a few calendar events</div></div>
+    <label>Region</label><div><input type="text" data-f="region" value="${esc(v.region)}" placeholder="e.g. Morgan Hill">
       <div class="hint">Venues in the same region get a warning if they share questions on back-to-back nights</div></div>
     <label>Upcoming nights (optional)</label><div><textarea data-f="upcoming_nights" placeholder="Leave empty: the dates come from the schedule">${esc(v.upcoming_nights)}</textarea>
       <div class="hint">The deck's “Upcoming Trivia Nights” slide lists the next dates by itself. Anything typed here is shown <b>instead</b> of those dates until you clear it, e.g. “No trivia Nov 25th - Happy Thanksgiving!”</div></div>

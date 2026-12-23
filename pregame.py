@@ -246,7 +246,7 @@ def build_pregame(bank, venue_id, date, outdir):
 
     season_slides(deck, bank, venue_id, date, logo, slide, st)
 
-    slide(build.slide_upcoming, deck, venue, settings)
+    slide(build.slide_upcoming, deck, venue, settings, build.upcoming_text(bank, venue_id, date))
     if (PREGAME / "note_not_endorsement.jpg").exists():
         slide(full_image("note_not_endorsement.jpg"))
     loop_show(deck.prs)

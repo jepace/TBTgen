@@ -2366,8 +2366,8 @@ async function editVenue(v){const isNew=!v;v=v||{active:true,night:""};let idTou
     <label>Night</label><div><select data-f="night"><option value="">—</option>${days.map(x=>`<option${String(v.night).slice(0,3).toLowerCase()===x.toLowerCase()?" selected":""}>${x}</option>`).join("")}</select></div>
     <label>Region</label><div><input type="text" data-f="region" value="${esc(v.region)}" placeholder="e.g. North (optional)">
       <div class="hint">Venues in the same region get a warning if they share questions on back-to-back nights</div></div>
-    <label>Upcoming nights</label><div><textarea data-f="upcoming_nights" placeholder="One per line, e.g.&#10;December 2nd&#10;December 9th">${esc(v.upcoming_nights)}</textarea>
-      <div class="hint">Shown on the deck's “Upcoming Trivia Nights” slide</div></div>
+    <label>Upcoming nights (optional)</label><div><textarea data-f="upcoming_nights" placeholder="Leave empty: the dates come from the schedule">${esc(v.upcoming_nights)}</textarea>
+      <div class="hint">The deck's “Upcoming Trivia Nights” slide lists the next dates by itself. Anything typed here is shown <b>instead</b> of those dates until you clear it, e.g. “No trivia Nov 25th - Happy Thanksgiving!”</div></div>
     <label>Team size</label><div class="pickrow"><input type="text" data-f="team_max" value="${esc(v.team_max)}" placeholder="6" style="max-width:70px">
       <span class="small">members max; extras cost</span><input type="text" data-f="size_penalty" value="${esc(v.size_penalty)}" placeholder="1" style="max-width:60px">
       <span class="small">point(s) each</span><select data-f="penalty_per" style="max-width:150px"><option value="game">once per game</option><option value="round"${v.penalty_per==="round"?" selected":""}>every round</option></select></div>

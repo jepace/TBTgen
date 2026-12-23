@@ -158,7 +158,7 @@ def sheet_call(cfg, action, payload=None):
 
 
 SHEET_URL = None  # the Google Sheet's own address, when the web app reports it
-SCRIPT_VERSION = "2026-12-23 22:41"  # the tbtgen_sheet.gs this TBTgen expects (its SCRIPT_VERSION)
+SCRIPT_VERSION = "2026-12-23 23:02"  # the tbtgen_sheet.gs this TBTgen expects (its SCRIPT_VERSION)
 SHEET_SCRIPT = None    # the version the deployed script reports ("" = older than versioning)
 RESULTS_KEY = None     # the sheet's results-only key (see tbtgen_sheet.gs resultsKey_)
 
@@ -897,10 +897,48 @@ def slide_contact(deck, venue, settings):
     return s
 
 
-def slide_upcoming(deck, venue, settings):
+UPCOMING_MAX = 5
+NOT_A_NIGHT = re.compile(r"no trivia|cancel|closed", re.I)   # calendar events that say there is no game (as in the .gs)
+
+
+def upcoming_dates(bank, venue_id, after):
+    """The venue's nights after the game on `after`: its Schedule rows (cancelled ones left out) plus the dates the
+    sheet script lists from the calendar (Venues.upcoming_dates; the Schedule tab only reaches two weeks ahead)."""
+    after = as_date(after)
+    venue = bank["venues"].get(venue_id, {})
+    dates = {as_date(d) for col in ("upcoming_dates", "next_night")
+             for d in re.findall(r"\d{4}-\d{2}-\d{2}", str(venue.get(col) or ""))}
+    off = set()
+    for r in bank.get("Schedule", []) + bank.get("cancelled", []):
+        if r.get("venue_id") != venue_id or not r.get("date"):
+            continue
+        gone = is_cancelled(r) or NOT_A_NIGHT.search(str(r.get("calendar_event") or ""))
+        (off if gone else dates).add(as_date(r["date"]))
+    return sorted(d for d in dates - off if d > after)
+
+
+def upcoming_text(bank, venue_id, after):
+    """What the "Upcoming Trivia Nights" slide says: the text typed in Venues.upcoming_nights if there is any, else the
+    next dates, else the venue's usual night."""
+    venue = bank["venues"].get(venue_id, {})
+    typed = str(venue.get("upcoming_nights") or "").strip()
+    if typed:
+        return typed
+    dates = upcoming_dates(bank, venue_id, after)[:UPCOMING_MAX]
+    if dates:
+        return "\n".join(f"{d.strftime('%A')}, {ordinal_date(d)}" for d in dates)
+    often = str(venue.get("override_frequency") or venue.get("frequency") or "").strip()
+    if often.lower() == "weekly":
+        day = {d[:3]: d for d in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")}.get(
+            str(venue.get("night") or "").strip()[:3].title())
+        often = f"Every {day}" if day else "Every week"
+    return (often + "\n" if often else "") + "Next dates coming soon!"
+
+
+def slide_upcoming(deck, venue, settings, nights):
     s = deck.slide()
     header(s, "Upcoming Trivia Nights", venue_logo(venue))
-    text(s, Inches(0.8), Inches(1.6), Inches(11), Inches(3.4), venue["upcoming_nights"], size=22, bold=True,
+    text(s, Inches(0.8), Inches(1.6), Inches(11), Inches(3.4), nights, size=22, bold=True,
          italic=True, spacing=14)
     text(s, Inches(0.8), Inches(5.1), Inches(11), Inches(0.5), "Always follow our social media for updated schedule!",
          size=18, italic=True)
@@ -1048,7 +1086,7 @@ def build_deck(bank, row, outdir):
     slide_contact(deck, venue, settings)
     import pregame  # season rules / weekly winners / standings (only if the venue has a season)
     pregame.season_slides(deck, bank, row["venue_id"], row["date"])
-    slide_upcoming(deck, venue, settings)
+    slide_upcoming(deck, venue, settings, upcoming_text(bank, row["venue_id"], row["date"]))
 
     for rnd in (1, 2, 3):
         rslots = [r for r in slots if int(r["round"]) == rnd]

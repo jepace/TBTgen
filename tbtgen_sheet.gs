@@ -1,4 +1,4 @@
-// ===== TBTgen sheet script · VERSION 2026-12-23 22:41 · paste ALL of this file, replacing everything =====
+// ===== TBTgen sheet script · VERSION 2026-12-23 23:02 · paste ALL of this file, replacing everything =====
 /**
  * TBTgen helpers for the "TBT Master Sheet" Google Sheet.
  *
@@ -338,7 +338,9 @@ const VENUE_AHEAD_DAYS = 90;     // ... and ahead when working out each venue's 
 const VENUE_MIN_EVENTS = 3;      // fewer events than this: a one-off, not a venue
 const VENUE_SKIP = /private|holiday|party|closed|no trivia|meeting/i;
 const VENUE_COLS = ['address', 'lat', 'lng', 'start_time', 'end_time', 'frequency', 'web_page', 'web_blurb',
-                    'override_start', 'override_end', 'override_frequency', 'next_night'];
+                    'override_start', 'override_end', 'override_frequency', 'next_night', 'upcoming_dates'];
+const VENUE_DATES = 8;           // how many coming nights to list in upcoming_dates (the decks' "Upcoming Trivia Nights")
+const NOT_A_NIGHT = /no trivia|cancel|closed/i;   // events that say there is no game
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /**
@@ -386,7 +388,7 @@ function slug_(s) {
 
 /**
  * Keep the Venues tab in step with the calendar (run by the daily sync and "Sync now"):
- *  - start_time / end_time / frequency / next_night are worked out from the calendar for every venue
+ *  - start_time / end_time / frequency / next_night / upcoming_dates are worked out from the calendar for every venue
  *    (override_start / override_end / override_frequency win on the website when filled in);
  *  - a venue that appears in the calendar at least VENUE_MIN_EVENTS times and isn't on the tab gets a row
  *    (active Y, address from the event's location); private events and one-offs are left out;
@@ -411,7 +413,8 @@ function syncVenues_() {
       const g = byVenue[k] || (byVenue[k] = { name, locations: {}, events: [] });
       const loc = String(ev.getLocation() || '').trim();
       if (loc) g.locations[loc] = (g.locations[loc] || 0) + 1;
-      g.events.push({ date: fmt(ev.getStartTime(), 'yyyy-MM-dd'), start: fmt(ev.getStartTime(), 'HH:mm'), end: fmt(ev.getEndTime(), 'HH:mm') });
+      g.events.push({ date: fmt(ev.getStartTime(), 'yyyy-MM-dd'), start: fmt(ev.getStartTime(), 'HH:mm'), end: fmt(ev.getEndTime(), 'HH:mm'),
+                      off: NOT_A_NIGHT.test(ev.getTitle()) });
     });
   Object.keys(byVenue).forEach(k => byVenue[k].events.sort((a, b) => a.date.localeCompare(b.date)));
 
@@ -434,7 +437,9 @@ function syncVenues_() {
     const learned = g => {
       const l = learnVenue_(g.events);
       const next = g.events.find(e => e.date >= today);
-      return { l, next: next ? next.date : '' };
+      const dates = g.events.filter(e => e.date >= today && !e.off).map(e => e.date)
+        .filter((d, i, a) => a.indexOf(d) === i).slice(0, VENUE_DATES);
+      return { l, next: next ? next.date : '', dates: dates.join(', ') };
     };
     vals.forEach(r => {
       ids[String(r[col('venue_id')]).trim()] = true;
@@ -442,9 +447,10 @@ function syncVenues_() {
       if (!cn || isYes_(r[col('deleted')] || '')) return;
       seen[cn] = true;
       const g = byVenue[cn];
-      const info = g ? learned(g) : { l: null, next: '' };
+      const info = g ? learned(g) : { l: null, next: '', dates: '' };
       const before = JSON.stringify(r);
       r[col('next_night')] = info.next;
+      r[col('upcoming_dates')] = info.dates;
       if (info.l) {
         r[col('start_time')] = info.l.start;
         r[col('end_time')] = info.l.end;
@@ -473,7 +479,7 @@ function syncVenues_() {
       put('venue_id', id); put('name', loc && !/\d/.test(loc) ? loc : g.name); put('night', info.l.night);
       put('active', 'Y'); put('calendar_name', g.name); put('address', loc);
       put('start_time', info.l.start); put('end_time', info.l.end); put('frequency', info.l.frequency);
-      put('next_night', info.next);
+      put('next_night', info.next); put('upcoming_dates', info.dates);
       added.push(r);
       out.added.push(g.name + ' (' + info.l.frequency + ')');
     });
@@ -496,6 +502,7 @@ function syncVenues_() {
     });
 
     if (rows.length) {
+      sh.getRange(2, col('upcoming_dates') + 1, rows.length, 1).setNumberFormat('@');   // text, even with one date
       sh.getRange(2, 1, rows.length, hdr.length).setValues(rows.map(r => r.map(v => (typeof v === 'string' && /^=/.test(v) ? "'" + v : v))));
       if (col('start_time') >= 0) sh.getRange(2, col('start_time') + 1, rows.length, 2).setNumberFormat('@');
     }
@@ -645,7 +652,7 @@ function showKey_(key) {
 }
 
 // Bump when this script changes; TBTgen compares it with the version it expects (build.SCRIPT_VERSION).
-const SCRIPT_VERSION = '2026-12-23 22:41';
+const SCRIPT_VERSION = '2026-12-23 23:02';
 
 // A second, limited key that goes into the hosts' scorekeeper pages: it can only send a night's results
 // (submit_results), never read or change anything else. Made on first use; "Make a new generator key" doesn't

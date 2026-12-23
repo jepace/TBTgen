@@ -168,3 +168,6 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
   Nth Xs, Last Xs, Occasional Xs from the latest 6 events), adds venues seen 3+ times with a night ahead (VENUE_SKIP: private/
   holiday/...), geocodes addresses with Maps.newGeocoder. override_start/end/frequency win. Live sheet Website tab F1 = active,
   non-deleted venues with a next_night (or no calendar_name) -> triviabytroy.com /api/schedule venues. Tested in Node with fakes.
+- Upcoming Trivia Nights slide (game deck + pregame): build.upcoming_text() = typed Venues.upcoming_nights (override) else the next 5
+  nights after the deck's date from Schedule + Venues.upcoming_dates (gs syncVenues_ writes the next 8 calendar dates, text column;
+  the sync window stays 14 days so the website doesn't change) minus cancelled, else usual night + "Next dates coming soon!".

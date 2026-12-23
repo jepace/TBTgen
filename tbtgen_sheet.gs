@@ -1,4 +1,4 @@
-// ===== TBTgen sheet script · VERSION 2026-12-23 02:10 · paste ALL of this file, replacing everything =====
+// ===== TBTgen sheet script · VERSION 2026-12-23 21:36 · paste ALL of this file, replacing everything =====
 /**
  * TBTgen helpers for the Trivia Bank Google Sheet.
  *
@@ -47,7 +47,7 @@ function onOpen() {
     .addItem('Sync schedule from calendar now', 'syncScheduleNow')
     .addItem('Pull a week from the calendar…', 'pullScheduleFromCalendar')
     .addItem('Daily calendar sync on/off…', 'toggleDailySync')
-    .addItem('Set up website publishing…', 'setupWebsitePublishing')
+    .addItem('Refresh website now', 'refreshWebsiteNow')
     .addItem('Assign missing IDs', 'assignAllMissingIds')
     .addSeparator()
     .addItem('Set up generator access…', 'setupGeneratorAccess')
@@ -143,8 +143,7 @@ function syncScheduleNow() {
 function syncScheduleDaily() {
   syncNextDays_();
   syncVenues_();
-  const r = publishSchedule_();
-  if (r && !r.ok) throw new Error('Schedule synced, but the website refused it: ' + r.error);
+  refreshWebsite_(true);   // failures are fine: the site re-reads the sheet daily anyway
 }
 
 /** Menu: turn the daily sync on or off. */
@@ -480,88 +479,47 @@ function venuesSummary_(r) {
 
 // ---------------------------------------------------------------- website (triviabytroy.com /api/schedule)
 
-const SITE_KEY_PROP = 'TBTGEN_SITE_KEY';
+const SITE_DEFAULT = 'https://triviabytroy.com';
+const LATER_HANDLER = 'refreshWebsiteLater_';
 
 /**
- * Send the next SYNC_DAYS days of the calendar to the website: date, start/end time, venue (as written in the
- * calendar), venue_id and host. Nothing else (no sets, questions or notes). Returns null when publishing isn't
- * set up, else {ok, nights} or {ok: false, error}.
+ * Ask the website to re-read the sheet's published "Website" tab now (GET /api/schedule?refresh=1). No key: the
+ * site only re-reads public data, at most once a minute. Google takes a few minutes to update the published copy
+ * after an edit, so "now" also books one more refresh ~5 minutes later. Returns {ok, note}.
  */
-function publishSchedule_() {
-  const ss = SpreadsheetApp.getActive();
-  const site = settingValue_(ss, 'website_url').replace(/\/+$/, '');
-  const key = PropertiesService.getScriptProperties().getProperty(SITE_KEY_PROP);
-  if (!site || !key) return null;
-  if (!/^https:\/\//.test(site)) return { ok: false, error: 'website_url must start with https://' };
-  const tz = ss.getSpreadsheetTimeZone();
-  const cal = CalendarApp.getCalendarById(settingValue_(ss, 'calendar_id'));
-  if (!cal) return { ok: false, error: 'could not open the calendar' };
-  const byCalName = {};
-  tableRows_(ss.getSheetByName('Venues')).forEach(v => {
-    if (v.calendar_name && !isYes_(v.deleted)) byCalName[norm_(v.calendar_name)] = String(v.venue_id);
-  });
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const end = new Date(start.getTime() + (SYNC_DAYS + 1) * 864e5);
-  const nights = cal.getEvents(start, end).filter(ev => !ev.isAllDayEvent()).slice(0, 200).map(ev => {
-    const parts = ev.getTitle().trim().split(/\s+[-–—]\s+/);
-    return {
-      date: Utilities.formatDate(ev.getStartTime(), tz, 'yyyy-MM-dd'),
-      start: Utilities.formatDate(ev.getStartTime(), tz, 'HH:mm'),
-      end: Utilities.formatDate(ev.getEndTime(), tz, 'HH:mm'),
-      venue: parts[0].slice(0, 120),
-      venue_id: byCalName[norm_(parts[0])] || '',
-      host: (parts.length > 1 ? parts.slice(1).join(' - ') : '').slice(0, 60),
-    };
-  });
+function refreshWebsite_(andLater) {
+  const site = (settingValue_(SpreadsheetApp.getActive(), 'website_url') || SITE_DEFAULT).replace(/\/+$/, '');
+  if (!/^https:\/\//.test(site)) return { ok: false, note: 'website_url must start with https://' };
+  if (andLater) {
+    ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === LATER_HANDLER).forEach(t => ScriptApp.deleteTrigger(t));
+    ScriptApp.newTrigger(LATER_HANDLER).timeBased().after(5 * 60 * 1000).create();
+  }
   try {
-    const resp = UrlFetchApp.fetch(site + '/api/schedule', {
-      method: 'post', contentType: 'application/json', payload: JSON.stringify({ nights: nights }),
-      headers: { Authorization: 'Bearer ' + key }, muteHttpExceptions: true, followRedirects: false,
-    });
-    const code = resp.getResponseCode();
-    if (code === 200) return { ok: true, nights: nights.length };
-    let why = 'HTTP ' + code;
-    try { why = JSON.parse(resp.getContentText()).error || why; } catch (_) {}
-    return { ok: false, error: why };
+    const resp = UrlFetchApp.fetch(site + '/api/schedule?refresh=1', { muteHttpExceptions: true, followRedirects: false });
+    let body = {};
+    try { body = JSON.parse(resp.getContentText()); } catch (_) {}
+    if (resp.getResponseCode() === 200) return { ok: true, note: body.refreshed === false ? 'refreshed a minute ago' : 'refreshed' };
+    return { ok: false, note: body.error || ('HTTP ' + resp.getResponseCode()) };
   } catch (err) {
-    return { ok: false, error: String(err && err.message || err) };
+    return { ok: false, note: String(err && err.message || err) };
   }
 }
 
-function publishNote_() {
-  const r = publishSchedule_();
-  if (!r) return '';
-  return r.ok ? '\n\nWebsite updated (' + r.nights + ' nights).' : '\n\nWebsite NOT updated: ' + r.error;
+/** One-off trigger booked by refreshWebsite_(true): picks up Google's delayed published copy. */
+function refreshWebsiteLater_() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === LATER_HANDLER).forEach(t => ScriptApp.deleteTrigger(t));
+  refreshWebsite_(false);
 }
 
-/** Menu: website address + a publishing key to paste into Cloudflare. */
-function setupWebsitePublishing() {
-  const ui = SpreadsheetApp.getUi();
-  const ss = SpreadsheetApp.getActive();
-  const current = settingValue_(ss, 'website_url') || 'https://triviabytroy.com';
-  const resp = ui.prompt('Website publishing', 'Website address (Return keeps ' + current + '):', ui.ButtonSet.OK_CANCEL);
-  if (resp.getSelectedButton() !== ui.Button.OK) return;
-  const url = (resp.getResponseText().trim() || current).replace(/\/+$/, '');
-  if (!/^https:\/\/[^\s\/]+$/.test(url)) { ui.alert('Use just the address, like https://triviabytroy.com'); return; }
-  setSetting_(ss, 'website_url', url, 'Website the schedule is published to (TBTgen > Set up website publishing…)');
-  const props = PropertiesService.getScriptProperties();
-  let key = props.getProperty(SITE_KEY_PROP);
-  if (!key) { key = makeKey_(); props.setProperty(SITE_KEY_PROP, key); }
-  const r = publishSchedule_();
-  const html = HtmlService.createHtmlOutput(
-    '<div style="font:14px sans-serif;line-height:1.5">' +
-    '<p>In Cloudflare: <b>Workers &amp; Pages → the website\'s project → Settings</b>:</p>' +
-    '<p><b>1.</b> <b>Bindings → Add → KV namespace</b>: variable name <code>TBT_DATA</code>, and a new namespace ' +
-    '(any name, e.g. tbt-data).</p>' +
-    '<p><b>2.</b> <b>Variables and secrets → Add</b>: type <b>Secret</b>, name <code>PUBLISH_KEY</code>, value:</p>' +
-    '<textarea style="width:100%;height:44px;font:12px monospace" onclick="this.select()">' + key + '</textarea>' +
-    '<p><b>3.</b> Redeploy the site (Deployments → latest → Retry deployment), then run ' +
-    '<b>TBTgen → Sync schedule from calendar now</b>.</p>' +
-    '<p>Test just now: <b>' + (r && r.ok ? 'website updated (' + r.nights + ' nights)' :
-      'not yet (' + (r ? r.error : 'not set up') + ')') + '</b>. After this, every daily sync also updates the website.</p></div>')
-    .setWidth(560).setHeight(400);
-  ui.showModalDialog(html, 'TBTgen website publishing');
+function publishNote_() {
+  const r = refreshWebsite_(true);
+  return r.ok ? '\n\nWebsite: ' + r.note + ' (again in 5 minutes, once Google has published the change).'
+              : '\n\nWebsite NOT refreshed: ' + r.note + '. It still updates by itself once a day.';
+}
+
+/** Menu: make the website show the sheet's current schedule and venues. */
+function refreshWebsiteNow() {
+  SpreadsheetApp.getUi().alert('Refresh website' + publishNote_());
 }
 
 function setSetting_(ss, key, value, meaning) {
@@ -651,7 +609,7 @@ function showKey_(key) {
 }
 
 // Bump when this script changes; TBTgen compares it with the version it expects (build.SCRIPT_VERSION).
-const SCRIPT_VERSION = '2026-12-23 02:10';
+const SCRIPT_VERSION = '2026-12-23 21:36';
 
 // A second, limited key that goes into the hosts' scorekeeper pages: it can only send a night's results
 // (submit_results), never read or change anything else. Made on first use; "Make a new generator key" doesn't

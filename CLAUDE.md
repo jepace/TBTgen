@@ -163,3 +163,8 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
   refused, so Google e-mails) and in the Sync now / toggle alerts. Site side (TriviaByTroy.com repo): functions/api/schedule.js
   (Pages Function, KV TBT_DATA, secret PUBLISH_KEY) + js/schedule.js (fills .week-grid/.event-cards/.venue-grid; static HTML is the
   fallback). Tested in Node + Playwright with fakes; not deployed.
+- Venues learned from the calendar (2026-12-23): gs syncVenues_() (daily sync + Sync now) fills Venues website columns
+  address/lat/lng/start_time/end_time/frequency/next_night from the last 120 / next 90 days (learnVenue_: Weekly, Every other X,
+  Nth Xs, Last Xs, Occasional Xs from the latest 6 events), adds venues seen 3+ times with a night ahead (VENUE_SKIP: private/
+  holiday/...), geocodes addresses with Maps.newGeocoder. override_start/end/frequency win. Live sheet Website tab F1 = active,
+  non-deleted venues with a next_night (or no calendar_name) -> triviabytroy.com /api/schedule venues. Tested in Node with fakes.

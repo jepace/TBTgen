@@ -903,7 +903,7 @@ NOT_A_NIGHT = re.compile(r"no trivia|cancel|closed", re.I)   # calendar events t
 
 def upcoming_dates(bank, venue_id, after):
     """The venue's nights after the game on `after`: its Schedule rows (cancelled ones left out) plus the dates the
-    sheet script lists from the calendar (Venues.upcoming_dates; the Schedule tab only reaches two weeks ahead)."""
+    sheet script lists from the calendar (Venues.upcoming_dates; the Schedule tab only reaches five weeks ahead)."""
     after = as_date(after)
     venue = bank["venues"].get(venue_id, {})
     dates = {as_date(d) for col in ("upcoming_dates", "next_night")

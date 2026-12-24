@@ -58,7 +58,7 @@ is used; `--bank some.xlsx` forces a file.
 - To cut off access: **Trivia By Troy → Setup → Make a new generator key** (then update `tbtgen_config.json`).
 - The script copies the Trivia By Troy Schedule calendar to the Schedule tab, one row per night ("Venue - Host" →
   venue, host); Troy then picks each night's set. **Trivia By Troy → Daily calendar sync** (the menu shows ON or OFF) turns on a sync every
-  morning for the next 14 days (Google asks once for permission to run on a timer); **Sync schedule from calendar
+  morning for the next 5 weeks (Google asks once for permission to run on a timer); **Sync schedule from calendar
   now** runs it at once, **Copy a week from the calendar into the sheet…** does a chosen week. Nights are matched by date + venue:
   a host change updates the row (and, if a set was already picked, the `calendar_status` column says so: the
   Nights tab shows it with an OK button to clear it); an event removed from the calendar marks the night

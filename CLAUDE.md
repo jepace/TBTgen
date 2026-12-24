@@ -22,7 +22,7 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
 - Troy assigns a set to each night by hand (no fixed A/B groups). Flow: `tbtgen_sheet.gs` syncSchedule_(start,end)
   copies the calendar to Schedule (date, venue_id via Venues.calendar_name, host, calendar_event) with set_id blank;
   Troy picks set_id from a drop-down; build.py skips rows with no set or unknown venue (prints SKIPPED). Venues without
-  a logo fall back to the TBT logo. Sync (2026-12-17): daily time trigger (toggleDailySync, 14 days ahead) + "now" + one
+  a logo fall back to the TBT logo. Sync (2026-12-17): daily time trigger (toggleDailySync, 35 days ahead since 2026-12-24 so the site always shows the monthly venues) + "now" + one
   week; rows matched by date+venue (also by calendar venue text); host change updates (calendar_status "changed: host
   A → B (date)" only when a set is picked); missing event -> calendar_status "cancelled (date)", never deleted; returns
   -> cleared; hand-typed rows (no calendar_event) untouched; set_id never written; adds the calendar_status header if
@@ -170,7 +170,7 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
   non-deleted venues with a next_night (or no calendar_name) -> triviabytroy.com /api/schedule venues. Tested in Node with fakes.
 - Upcoming Trivia Nights slide (game deck + pregame): build.upcoming_text() = typed Venues.upcoming_nights (override) else the next 3
   nights after the deck's date from Schedule + Venues.upcoming_dates (gs syncVenues_ writes the next 8 calendar dates within 150 days, text column;
-  the sync window stays 14 days so the website doesn't change) minus cancelled, else usual night + "Next dates coming soon!".
+  further than the 35-day sync window) minus cancelled, else usual night + "Next dates coming soon!".
 - Sheet tidy-up (2026-12-23): syncVenues_ also overwrites Venues.night. Live sheet: columns the sync overwrites (night, start_time, end_time,
   frequency, next_night, upcoming_dates) are shaded grey, address/lat/lng (filled only when blank) light blue, with header cell notes; header
   text must stay as is (matched by name). Venues.region = town, used for the back-to-back-nights warning, not a copy of the address.

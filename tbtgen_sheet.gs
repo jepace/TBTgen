@@ -20,7 +20,7 @@
  * - The calendar named by the `calendar_id` row on the Settings tab is copied to the Schedule tab. Each event
  *   "Venue - Host" is one night: date, venue_id (matched on the Venues tab's calendar_name column), host,
  *   calendar_event. The set_id cell is left empty for Troy to choose and is never changed by the sync.
- * - "Daily calendar sync" (its menu label says ON or OFF) runs it every morning for the next 14 days (asks once for permission to run
+ * - "Daily calendar sync" (its menu label says ON or OFF) runs it every morning for the next 5 weeks (asks once for permission to run
  *   on a timer). "Sync schedule from calendar now" does the same at once; "Copy a week from the calendar…" does a chosen week.
  * - Nights are matched by date + venue: a changed host is updated (calendar_status notes it when a set was
  *   already picked), a removed event marks its row "cancelled" (not deleted; it comes back if the event does).
@@ -117,7 +117,7 @@ function nextNumber_(sh, rule) {
 
 // ---------------------------------------------------------------- schedule
 
-const SYNC_DAYS = 14;          // the daily sync looks this many days ahead
+const SYNC_DAYS = 35;          // the daily sync looks this many days ahead: 5 weeks always includes every monthly venue
 const SYNC_HANDLER = 'syncScheduleDaily';
 
 /** Menu: copy one chosen week into the sheet (e.g. further ahead than the daily sync looks). */
@@ -191,7 +191,7 @@ function toggleDailySync() {
   if (ui.alert('Daily calendar sync is OFF' + (elsewhere ? ' for you' : ''),
       (elsewhere ? 'It was last turned on by ' + owner + ', so it may already be running under that account. ' +
                    'Turning it on here too would run it twice (harmless, just double work).\n\n' : '') +
-      'Turn it ON? Every morning around 5 am the next ' + SYNC_DAYS + ' days of the calendar are copied to the ' +
+      'Turn it ON? Every morning around 5 am the next ' + SYNC_DAYS / 7 + ' weeks of the calendar are copied to the ' +
       'Schedule tab, venues are updated and the website is refreshed.', ui.ButtonSet.YES_NO) !== ui.Button.YES) {
     if (!elsewhere) setSyncState_(false);
     return;

@@ -1,4 +1,4 @@
-// ===== TBTgen sheet script · VERSION 2026-12-23 23:13 · paste ALL of this file, replacing everything =====
+// ===== TBTgen sheet script · VERSION 2026-12-24 18:56 · paste ALL of this file, replacing everything =====
 /**
  * TBTgen helpers for the "TBT Master Sheet" Google Sheet.
  *
@@ -659,7 +659,7 @@ function showKey_(key) {
 }
 
 // Bump when this script changes; TBTgen compares it with the version it expects (build.SCRIPT_VERSION).
-const SCRIPT_VERSION = '2026-12-23 23:13';
+const SCRIPT_VERSION = '2026-12-24 18:56';
 
 // A second, limited key that goes into the hosts' scorekeeper pages: it can only send a night's results
 // (submit_results), never read or change anything else. Made on first use; "Make a new generator key" doesn't

@@ -214,7 +214,7 @@ def parse_deck(path, venues=()):
             continue
         kinds = {Path(q["media"].name).suffix.lower() for q in qs if q["media"]}
         blob = f"{c['title']} {c['blurb']} " + " ".join(q["question"] for q in qs)
-        if kinds & {".mp3", ".m4a", ".wav", ".aac", ".aif", ".aiff"} or re.search(r"name (this|these) songs?", blob, re.I):
+        if kinds & {".mp3", ".m4a", ".wav", ".aac", ".aif", ".aiff"} or re.search(r"(name|performs?|sings?) (this|these) songs?", blob, re.I):
             ctype = "music"
         elif kinds & {".mp4", ".mov", ".m4v", ".avi"} or re.search(r"what movie is this|name the movies", blob, re.I):
             ctype = "movie"
@@ -223,9 +223,13 @@ def parse_deck(path, venues=()):
         for q in qs:
             if not q["answer"]:
                 deck["problems"].append(f"slide {q['slide']}: Question {q['number']} (round {q['round']}) has no answer slide")
-        if len(qs) != 5:
+        # a double-length category (10 questions) becomes two of 5, since every slot in a set holds 5
+        parts = [qs[i:i + 5] for i in range(0, len(qs), 5)] if len(qs) > 5 and len(qs) % 5 == 0 else [qs]
+        if len(parts[0]) != 5:
             deck["problems"].append(f"category '{c['title']}' has {len(qs)} questions")
-        out.append({**c, "type": ctype, "questions": qs})
+        for n, part in enumerate(parts, 1):
+            out.append({**c, "type": ctype, "questions": part, "title": c["title"] + (f" (Part {n})" if n > 1 else ""),
+                        **({"first": part[0]["number"], "last": part[-1]["number"]} if len(parts) > 1 else {})})
     deck["counts"] = dict(counts)
     deck["categories"] = out
     if not out:

@@ -54,9 +54,9 @@ sheet("Settings", ["key", "value", "meaning"], [
     ("default_seconds", 60, "Seconds a question slide stays up (and the logo countdown length)"),
     ("media_extra_seconds", 30, "For music/movie slides with no 'seconds' set: clip length + this many seconds"),
     ("repeat_lookback_days", 365, "Warn if a venue saw a category within this many days"),
-    ("company_name", "Trivia By Troy", ""),
-    ("instagram", "triviabytroy", ""),
-    ("facebook", "Trivia By Troy", ""),
+    ("company_name", "Trivia By Troy", "Business name shown on slides"),
+    ("instagram", "triviabytroy", "Instagram name shown on slides (without the @)"),
+    ("facebook", "Trivia By Troy", "Facebook page name shown on slides"),
     ("calendar_id", "8c65afbf52eeb5b75e6502c813588834f034bd7b5f8933e6eb67709921e1c983@group.calendar.google.com",
      "The 'Trivia By Troy Schedule' Google Calendar (copied into the sheet by its Trivia By Troy menu)"),
     ("contact_email", "triviabytroy@gmail.com", "Shown on the pregame deck's contact slide"),
@@ -65,19 +65,20 @@ sheet("Settings", ["key", "value", "meaning"], [
 ], [24, 18, 80])
 
 # ---------------------------------------------------------------- Venues
-sheet("Venues", ["venue_id", "name", "logo", "region", "night", "upcoming_nights", "active", "calendar_name", "audience",
-                 "team_max", "size_penalty", "penalty_per", "deleted",
-                 # website (triviabytroy.com): filled by the sheet script's daily calendar sync; override_* win
-                 "address", "lat", "lng", "start_time", "end_time", "frequency", "web_page", "web_blurb",
-                 "override_start", "override_end", "override_frequency", "next_night", "upcoming_dates"], [
-    ("wine_press", "101 Wine Press", "venues/101_wine_press.jpg", "North", "Wed",
-     "November 25th No Trivia - Happy Thanksgiving!\nDecember 2nd\nDecember 9th", "Y", "101 Wine Press", "Gen X, Millennial",
-     6, 1, "game"),
-    ("taproom", "Sample Taproom", "venues/sample_taproom.png", "South", "Tue", "December 1st\nDecember 8th", "Y",
-     "Sample Taproom", "Millennial, Gen Z", 8, 1, "round"),
-    ("pub", "Sample Pub", "venues/sample_pub.png", "North", "Wed", "December 3rd\nDecember 10th", "Y", "Sample Pub",
-     "Boomer, Gen X", 6, 1, "game"),
-], [14, 22, 30, 10, 8, 50, 8, 22, 22, 10, 12, 12])
+sheet("Venues", ["venue_id", "name", "region", "active", "calendar_name", "logo", "audience", "upcoming_nights",
+                 # scoring rules
+                 "team_max", "size_penalty", "penalty_per",
+                 # website (triviabytroy.com): typed by hand; address/lat/lng filled by the sync only when blank
+                 "address", "lat", "lng", "web_page", "web_blurb", "override_start", "override_end", "override_frequency",
+                 # replaced by every calendar sync (override_* win on the website)
+                 "night", "start_time", "end_time", "frequency", "next_night", "upcoming_dates"], [
+    ("wine_press", "101 Wine Press", "North", "Y", "101 Wine Press", "venues/101_wine_press.jpg", "Gen X, Millennial",
+     "November 25th No Trivia - Happy Thanksgiving!\nDecember 2nd\nDecember 9th", 6, 1, "game", *[""] * 8, "Wed"),
+    ("taproom", "Sample Taproom", "South", "Y", "Sample Taproom", "venues/sample_taproom.png", "Millennial, Gen Z",
+     "December 1st\nDecember 8th", 8, 1, "round", *[""] * 8, "Tue"),
+    ("pub", "Sample Pub", "North", "Y", "Sample Pub", "venues/sample_pub.png", "Boomer, Gen X",
+     "December 3rd\nDecember 10th", 6, 1, "game", *[""] * 8, "Wed"),
+], [14, 22, 14, 8, 22, 30, 22, 50, 10, 12, 12])
 
 # ---------------------------------------------------------------- Categories
 cats = [

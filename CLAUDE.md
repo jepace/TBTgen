@@ -174,3 +174,7 @@ Generates Trivia By Troy game decks (.pptx) from a question bank spreadsheet. Se
 - Sheet tidy-up (2026-12-23): syncVenues_ also overwrites Venues.night. Live sheet: columns the sync overwrites (night, start_time, end_time,
   frequency, next_night, upcoming_dates) are shaded grey, address/lat/lng (filled only when blank) light blue, with header cell notes; header
   text must stay as is (matched by name). Venues.region = town, used for the back-to-back-nights warning, not a copy of the address.
+- Sheet tidy-up (2026-12-25): Venues columns regrouped (basics | scoring | website typed by hand | calendar-filled T:Y | deleted); warning-only
+  protection on header rows, "(auto)" columns, the calendar-filled Venues columns and the Website tab (doesn't stop scripts). Sample data (set
+  2026-11-23, C0001-C0010 except C0002/C0004 which set 2026-11-30 uses) marked deleted; Usage history added for the Sep 30, Nov 18, Dec 1 decks.
+- 10-question categories: every slot holds 5, so the importer splits them into "X" + "X (Part 2)" in consecutive slots (both keep the bonus flag).

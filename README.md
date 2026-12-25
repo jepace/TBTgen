@@ -193,6 +193,8 @@ The **Import** tab turns old decks into sets, so TBTgen can rebuild those games 
 Decks already added are skipped next time, recognised by their contents (edited → scanned again; moved or renamed →
 still skipped); Options → "scan decks already added again" overrides. Options also has picture and clip import (clips are
 big). Reads Keynote (.key, folder or single-file) and PowerPoint (.pptx) in place, without Keynote. Command line:
+A 10-question category becomes two categories of 5 ("Title" and "Title (Part 2)"), side by side in the set.
+
 `python3 import_decks.py DECK_OR_FOLDER... [--pictures] [--clips] [--again]`; output in `imports/<date-time>/`
 (import.json, review.xlsx).
 
